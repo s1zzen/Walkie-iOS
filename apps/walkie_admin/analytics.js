@@ -77,7 +77,7 @@ async function refresh(tab) {
   if (displayedTab !== tab) {
     for (const id of ['charts', 'sections', 'basis', 'stamp']) node(id).replaceChildren();
   }
-  node('run').textContent = selector.value === 'pilot' ? 'Синтетика · 207 записей' : 'Исследование';
+  node('run').textContent = selector.value === 'pilot' ? 'Первый тест · 207 записей' : 'Исследование';
   node('notice').textContent = 'Загрузка…';
   try {
     const response = await fetch('analytics/dashboard?' + new URLSearchParams({tab, sample: selector.value}), {cache: 'no-store'});
@@ -93,7 +93,7 @@ async function refresh(tab) {
       return shortcut;
     }));
     node('basis').textContent = data.cohort_basis;
-    node('run').textContent = data.sample_kind === 'qa' ? 'QA · пример расчёта' : data.sample_kind === 'pilot' ? 'Синтетика · 207 записей · 1 ноября — 18 декабря 2026' : 'Спецификация ' + data.metric_version + ' · Фаза набора не запущена';
+    node('run').textContent = data.sample_kind === 'qa' ? 'QA · пример расчёта' : data.sample_kind === 'pilot' ? 'Первый тест · 207 записей · 1 ноября — 18 декабря 2026' : 'Спецификация ' + data.metric_version + ' · Фаза набора не запущена';
     const timestamp = new Intl.DateTimeFormat('ru-RU', {
       dateStyle: 'short', timeStyle: 'short', timeZone: data.timezone
     }).format(new Date(data.generated_at));

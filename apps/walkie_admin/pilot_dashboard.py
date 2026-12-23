@@ -40,7 +40,7 @@ def pilot_dashboard(tab, path):
         raise ValueError('Invalid company or duplicate recipient')
     result = dashboard(tab)
     result.update(run_id='pilot-207', snapshot_id=SHA256, sample_kind='pilot',
-                  cohort_basis='Синтетические данные · 207 записей · 1 ноября — 18 декабря 2026. '
+                  cohort_basis='Первый тест · 207 записей · 1 ноября — 18 декабря 2026. '
                   'Пороги зафиксированы 6 ноября, после начала сбора. '
                   'Г1 и Г3 рассчитаны с равными весами по второму фактору.')
     series = {c['chart_id']: [] for c in result['charts']}
