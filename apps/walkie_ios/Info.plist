@@ -11,6 +11,9 @@
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>LSRequiresIPhoneOS</key><true/>
+  <key>ITSAppUsesNonExemptEncryption</key><false/>
+  <key>WalkieEmailLoginEnabled</key><false/>
+  <key>WalkieRehearsalURL</key><string>$(WALKIE_REHEARSAL_URL)</string>
   <key>WalkieBackendURL</key><string>$(WALKIE_BACKEND_URL)</string>
   <key>UILaunchScreen</key><dict/>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>

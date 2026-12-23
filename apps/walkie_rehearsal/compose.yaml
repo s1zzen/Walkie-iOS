@@ -1,0 +1,22 @@
+name: walkie-rehearsal
+services:
+  rehearsal:
+    image: walkie-admin-console
+    entrypoint: ["python3","/qa/server.py"]
+    user: "1000:1000"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8766:8766"
+    environment:
+      BIND: "0.0.0.0"
+      REHEARSAL_DB: "/data/sessions.sqlite3"
+    volumes:
+      - ./server.py:/qa/server.py:ro
+      - ./index.html:/qa/index.html:ro
+      - ./study.js:/qa/study.js:ro
+      - ./study.css:/qa/study.css:ro
+      - ./data:/data
+    network_mode: bridge
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]

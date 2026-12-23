@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Консоль Walkie</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><script defer src="console.js"></script></head>
+<body>
+<aside>
+ <div class="brand"><svg viewBox="0 0 42 42" aria-hidden="true"><rect width="42" height="42" rx="14" fill="#bef28b"/><path d="m8 15 7 15 5-11 5 11 9-22" fill="none" stroke="#1b332f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>walkie</div>
+ <div class="nav-label">Консоль проекта</div>
+ <nav aria-label="Разделы"><a href="#walks" data-nav="walks"><span class="icon">≡</span>Журнал прогулок</a><a href="#route" data-nav="route"><span class="icon">↗</span>Walkie Route</a><a href="#together" data-nav="together"><span class="icon">◎</span>Walkie Together</a></nav>
+ <div class="side-foot"><span></span>Закрытый доступ</div>
+</aside>
+<main><header>
+ <a href="./" class="charts-link">← К графикам</a>
+ <button id="refresh" type="button">↻ &nbsp;Обновить</button>
+ <form id="logout" method="post" action="logout" hidden><button type="submit">Выйти</button></form>
+</header>
+<section class="heading"><h1 id="title">Журнал прогулок</h1><p id="subtitle"></p></section>
+<div id="controls"></div><div id="view" aria-live="polite"></div><footer id="stamp"></footer></main>
+</body></html>

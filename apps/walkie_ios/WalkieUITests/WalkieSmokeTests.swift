@@ -13,6 +13,155 @@ final class WalkieSmokeTests: XCTestCase {
         }
     }
 
+    func testAuditEmailValidationAndRejectedCode() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["WALKIE_AUDIT_LOCAL"] == "1")
+        let app = isolatedApp()
+        app.launch()
+        tap(app.buttons["Войти по почте"], app)
+        let email = app.textFields["onboarding.email"]
+        tap(email, app)
+        email.typeText("walkie")
+        let submit = app.buttons["Получить код"]
+        XCTAssertFalse(submit.isEnabled)
+        capture("email-invalid", app)
+        email.typeText("@example.org")
+        tap(submit, app)
+        let code = app.textFields["onboarding.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 8))
+        tap(code, app)
+        code.typeText("00000")
+        XCTAssertFalse(app.buttons["Продолжить"].isEnabled)
+        capture("email-code-keyboard", app)
+        code.typeText("0")
+        tap(app.buttons["Продолжить"], app)
+        let rejection = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Неверный код")).firstMatch
+        XCTAssertTrue(rejection.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["tab.0"].exists)
+        capture("email-rejected", app)
+    }
+
+    func testAuditRefuseConsentAndReturn() throws {
+        let app = isolatedApp()
+        app.launch()
+        tap(app.buttons["onboarding.localDemo"], app)
+        tap(app.buttons["Отказаться"], app)
+        XCTAssertTrue(app.buttons["Вернуться и принять"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["tab.0"].exists)
+        capture("consent-refused", app)
+        tap(app.buttons["На экран входа"], app)
+        XCTAssertTrue(app.buttons["Войти по почте"].waitForExistence(timeout: 5))
+        capture("consent-login", app)
+    }
+
+    func testAuditDraftResumeAndForget() throws {
+        let app = isolatedApp()
+        app.launch()
+        reachInterests(app)
+        chooseInterests(app, ids: ["architecture_history", "parks_nature", "coffee_desserts"])
+        finishQuestionnaire(app)
+        tap(app.buttons["planning.generate"], app)
+        tap(app.buttons["planning.confirmOrigin"], app)
+        XCTAssertTrue(app.buttons["planning.confirmFinish"].waitForExistence(timeout: 6))
+        tap(app.buttons["Сохранить и закрыть"], app)
+        let forget = app.buttons["planning.forgetDraft"]
+        XCTAssertTrue(forget.waitForExistence(timeout: 5))
+        capture("draft-saved", app)
+        let resume = app.buttons["Продолжить"]
+        XCTAssertTrue(resume.exists && resume.frame.width > app.frame.width * 0.65)
+        XCTAssertEqual(forget.frame.midX, app.frame.midX, accuracy: 10)
+        tap(resume, app)
+        XCTAssertTrue(app.buttons["planning.confirmFinish"].waitForExistence(timeout: 5))
+        capture("draft-resumed", app)
+        tap(app.buttons["Сохранить и закрыть"], app)
+        XCTAssertTrue(forget.waitForExistence(timeout: 5))
+        let history = app.buttons["tab.1"]
+        let overlapsHistory = history.frame.intersects(forget.frame)
+        if overlapsHistory {
+            capture("draft-under-tabs", app)
+            app.swipeUp()
+            XCTAssertFalse(history.frame.intersects(forget.frame))
+            capture("draft-after-scroll", app)
+        }
+        tap(forget, app)
+        XCTAssertTrue(forget.waitForNonExistence(timeout: 5))
+        capture("draft-after-forget", app)
+        XCTAssertTrue(app.buttons["tab.0"].isSelected, "Нажатие увело с экрана планирования")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["planning.generate"].waitForExistence(timeout: 10))
+        capture("draft-relaunched", app)
+        XCTAssertFalse(app.buttons["planning.forgetDraft"].exists)
+        XCTAssertFalse(overlapsHistory, "До прокрутки панель вкладок перекрывала действие «Забыть черновик»")
+    }
+
+    func testAuditSoloAssignmentAndRelaunch() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["WALKIE_AUDIT_LOCAL"] == "1")
+        let app = isolatedApp()
+        app.launch()
+        reachInterests(app)
+        chooseInterests(app, ids: ["architecture_history", "parks_nature", "coffee_desserts"])
+        finishQuestionnaire(app)
+        tap(app.buttons["planning.rehearsal"], app)
+        let consent = app.switches["rehearsal.consent"].firstMatch
+        reveal(consent, app)
+        let submit = app.buttons["Получить задание"]
+        reveal(submit, app)
+        capture("solo-before-consent", app)
+        XCTAssertTrue(submit.exists && !submit.isEnabled)
+        consent.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        tap(app.buttons["Получить задание"], app)
+        let survey = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Опрос после прогулки")).firstMatch
+        if ProcessInfo.processInfo.environment["WALKIE_AUDIT_RETRY"] == "1" {
+            let refresh = app.buttons["Обновить"]
+            XCTAssertTrue(refresh.waitForExistence(timeout: 8))
+            capture("solo-service-unavailable", app)
+            tap(refresh, app)
+            let recovered = survey.waitForExistence(timeout: 8)
+            capture("solo-after-refresh", app)
+            XCTAssertTrue(recovered, "После 503 и обновления исходное задание не получено")
+        }
+        XCTAssertTrue(survey.waitForExistence(timeout: 8))
+        let control = app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@", "Спланируй прогулку")).firstMatch
+        let wasControl = control.exists
+        capture("solo-assignment", app)
+        app.terminate()
+        app.launch()
+        tap(app.buttons["planning.rehearsal"], app)
+        XCTAssertTrue(survey.waitForExistence(timeout: 8))
+        XCTAssertEqual(control.exists, wasControl)
+        capture("solo-restored", app)
+        if wasControl {
+            XCTAssertFalse(app.buttons["rehearsal.open.0"].exists)
+        } else {
+            tap(app.buttons["rehearsal.open.0"], app)
+            XCTAssertTrue(app.staticTexts["route.title"].waitForExistence(timeout: 8))
+        }
+    }
+
+    func testPrivateGroupRehearsal() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["WALKIE_RUN_REHEARSAL"] == "1")
+        let app = isolatedApp()
+        app.launch()
+        reachInterests(app)
+        chooseInterests(app, ids: ["architecture_history", "parks_nature", "coffee_desserts"])
+        finishQuestionnaire(app)
+        tap(app.buttons["planning.rehearsal"],app)
+        tap(app.segmentedControls.buttons["С друзьями"],app)
+        let consent = app.switches["rehearsal.consent"].firstMatch
+        reveal(consent,app)
+        consent.coordinate(withNormalizedOffset:CGVector(dx:0.93,dy:0.5)).tap()
+        tap(app.buttons["Получить задание"],app)
+        let open = app.buttons["rehearsal.open.0"]
+        XCTAssertTrue(app.staticTexts["Компания · 3 человека"].waitForExistence(timeout: 5) || app.buttons["Обновить"].exists || app.buttons["Новый тест"].exists)
+        capture("group-assignment",app)
+        if !open.exists { app.swipeUp() }
+        capture("group-candidates",app)
+        tap(open,app)
+        XCTAssertTrue(app.staticTexts["route.title"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["route.place.0"].exists)
+        capture("group-preview",app)
+    }
+
     func testSubmissionDemoCompletedWalk() throws {
         let app = isolatedApp()
         app.launch()
@@ -104,15 +253,9 @@ final class WalkieSmokeTests: XCTestCase {
         XCTAssertTrue(export.isEnabled)
         capture("12-local-research-export", app)
         tap(export, app)
-        XCTAssertTrue(app.buttons["Создать экспорт"].waitForExistence(timeout: 3))
-        // iOS 26 may render this as a popover without an explicit Cancel row.
-        let cancel = app.buttons["Отмена"]
-        if cancel.exists && cancel.isHittable { cancel.tap() }
-        else {
-            let outside = app.otherElements["PopoverDismissRegion"]
-            XCTAssertTrue(outside.waitForExistence(timeout: 3))
-            outside.tap()
-        }
+        let confirmation = app.alerts.firstMatch
+        XCTAssertTrue(confirmation.buttons["Создать экспорт"].waitForExistence(timeout: 6))
+        confirmation.buttons["Отмена"].tap()
         // No recipient, cloud destination or external application is selected.
         app.terminate()
         app.launch()
@@ -140,6 +283,7 @@ final class WalkieSmokeTests: XCTestCase {
         capture("14-incomplete-mandatory-interests", app)
         app.terminate()
         app.launch()
+        tap(app.buttons["onboarding.localDemo"], app)
         XCTAssertTrue(app.staticTexts["onboarding.question.P2"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["onboarding.P2.architecture_history"].isSelected)
         XCTAssertTrue(app.buttons["onboarding.P2.parks_nature"].isSelected)
@@ -176,10 +320,8 @@ final class WalkieSmokeTests: XCTestCase {
     }
 
     private func reachInterests(_ app: XCUIApplication) {
-        let skip = app.buttons["onboarding.introSkip"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 12))
-        capture("00-onboarding-figma-hero", app)
-        tap(skip, app)
+        XCTAssertTrue(app.buttons["Войти по почте"].waitForExistence(timeout: 12))
+        capture("00-onboarding-login", app)
         tap(app.buttons["onboarding.localDemo"], app)
         tap(app.buttons["onboarding.acceptConsent"], app)
         let name = app.textFields["onboarding.name"]
@@ -238,10 +380,10 @@ final class WalkieSmokeTests: XCTestCase {
 
     private func tap(_ element: XCUIElement, _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         // List/LazyVGrid rows beyond the viewport do not enter the accessibility tree until scrolled.
-        if !element.waitForExistence(timeout: 2) { reveal(element, app) }
-        XCTAssertTrue(element.waitForExistence(timeout: 8), "Элемент не появился: \(element)", file: file, line: line)
+        if !element.exists && !element.waitForExistence(timeout: 2) { reveal(element, app) }
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 8), "Элемент не появился: \(element)", file: file, line: line)
         reveal(element, app)
-        XCTAssertTrue(waitEnabled(element), "Элемент неактивен: \(element)", file: file, line: line)
+        XCTAssertTrue(element.isEnabled || waitEnabled(element), "Элемент неактивен: \(element)", file: file, line: line)
         element.tap()
     }
 

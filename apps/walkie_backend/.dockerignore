@@ -1,0 +1,8 @@
+.venv
+.git
+local
+docs
+**/__pycache__
+**/._*
+.mypy_cache
+.ruff_cache

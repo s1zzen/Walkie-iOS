@@ -40,10 +40,13 @@ public struct RoutePOI: Codable, Equatable, Sendable, Identifiable {
 public struct RouteLeg: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let coordinates: [Coordinate]
+    /// Optional so previously saved walks still decode without a migration.
+    public let distanceMeters: Int?
 
-    public init(id: String, coordinates: [Coordinate]) {
+    public init(id: String, coordinates: [Coordinate], distanceMeters: Int? = nil) {
         self.id = id
         self.coordinates = coordinates
+        self.distanceMeters = distanceMeters
     }
 }
 

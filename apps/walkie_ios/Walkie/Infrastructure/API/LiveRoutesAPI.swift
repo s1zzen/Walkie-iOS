@@ -19,6 +19,11 @@ struct LiveRouteDetails: Codable, Sendable {
         var walkSeconds: Int
         var reasons: [String]
         var fallback: String?
+
+        var walkMinutes: Int {
+            // Match the total duration chip, including short nonzero walks.
+            max(0, walkSeconds / 60 + (walkSeconds % 60 > 0 ? 1 : 0))
+        }
     }
     var routeID: String
     var versionID: String
@@ -27,6 +32,15 @@ struct LiveRouteDetails: Codable, Sendable {
     var issuedAt: String
     var externalMapsURL: URL?
     var stops: [Stop]
+}
+
+enum WalkingDistanceLabel {
+    static func text(meters: Double) -> String {
+        guard meters.isFinite, meters >= 0 else { return "—" }
+        return meters >= 1_000
+            ? String(format: "%.1f км", locale: Locale(identifier: "ru_RU"), meters / 1_000)
+            : "\(Int(meters.rounded())) м"
+    }
 }
 
 /// Contract v0.2.0. Sends only an explicitly selected start/finish. This adapter
@@ -208,7 +222,9 @@ actor LiveRoutesAPI: CoreAPI {
             pois: version.stops.sorted { $0.order < $1.order }.map {
                 RoutePOI(id: $0.place.id, name: $0.place.name, coordinate: $0.place.location.coordinate,
                     description: $0.place.description, visitRadiusMeters: Double($0.visit_radius_m), minimumDwellSeconds: Double($0.min_dwell_s))
-            }, legs: version.legs.enumerated().map { index, leg in RouteLeg(id: "\(version.id)-\(index)", coordinates: leg.points.map(\.coordinate)) },
+            }, legs: version.legs.enumerated().map { index, leg in
+                RouteLeg(id: "\(version.id)-\(index)", coordinates: leg.points.map(\.coordinate), distanceMeters: leg.distance_m)
+            },
             isDemo: false, start: version.start.coordinate, end: version.end.coordinate)
         try plan.validate()
         details[plan.id] = LiveRouteDetails(routeID: plan.routeID, versionID: plan.id,
@@ -267,7 +283,7 @@ actor LiveRoutesAPI: CoreAPI {
         let order: Int; let place: PlaceDTO; let walk_from_previous_s: Int; let visit_radius_m: Int; let min_dwell_s: Int
         let reasons: [ReasonDTO]; let reason_fallback: String?
     }
-    private struct LegDTO: Decodable { let points: [PointDTO] }
+    private struct LegDTO: Decodable { let points: [PointDTO]; let distance_m: Int? }
     private struct VersionDTO: Decodable {
         let id: String; let route_id: String; let title: String; let created_at: String; let summary: SummaryDTO
         let start: PointDTO; let end: PointDTO; let stops: [StopDTO]; let legs: [LegDTO]; let yandex_maps_url: URL?

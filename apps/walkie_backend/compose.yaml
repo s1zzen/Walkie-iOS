@@ -1,0 +1,57 @@
+name: walkie
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: walkie
+      POSTGRES_PASSWORD: walkie
+      POSTGRES_DB: walkie
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U walkie"]
+      interval: 2s
+      retries: 30
+
+  api:
+    build: .
+    environment:
+      WALKIE_DATABASE_URL: postgresql+asyncpg://walkie:walkie@db:5432/walkie
+      WALKIE_JWT_SECRET: ${WALKIE_JWT_SECRET:-dev-secret-change-me-in-production-32b}
+      WALKIE_SOCIAL_ENABLED: ${WALKIE_SOCIAL_ENABLED:-false}
+      WALKIE_FAKES: ${WALKIE_FAKES:-true}
+      WALKIE_FAKE_INTEGRATIONS: ${WALKIE_FAKE_INTEGRATIONS:-[]}
+      WALKIE_APPLE_TEAM_ID: ${WALKIE_APPLE_TEAM_ID:-DEVTEAM000}
+      WALKIE_TESTFLIGHT_URL: ${WALKIE_TESTFLIGHT_URL:-https://testflight.apple.com/join/walkie-dev}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["python", "-m", "walkie_api.worker"]
+    environment:
+      WALKIE_DATABASE_URL: postgresql+asyncpg://walkie:walkie@db:5432/walkie
+      WALKIE_FAKES: ${WALKIE_FAKES:-true}
+      WALKIE_FAKE_INTEGRATIONS: ${WALKIE_FAKE_INTEGRATIONS:-[]}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Пешая маршрутизация для WALKIE_FAKES=false; граф собирает deploy/osrm.sh (по умолчанию в local/osrm).
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    profiles: ["osrm"]
+    command: ["osrm-routed", "--algorithm", "mld", "/data/moscow.osrm"]
+    volumes:
+      - ${WALKIE_OSRM_DATA:-./local/osrm}:/data:ro
+
+volumes:
+  db-data:

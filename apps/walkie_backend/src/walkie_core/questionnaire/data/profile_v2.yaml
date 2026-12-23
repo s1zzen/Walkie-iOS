@@ -1,0 +1,140 @@
+# Анкета профиля, версия 2.0 от 10.10.2026. Тексты – walkie-handoff/specs/questionnaires.md, дословно.
+kind: profile
+version: "2.0"
+intro:
+  title: "~1,5 минуты"
+  text: "12 коротких вопросов. После этого маршрут собирается за минуту вместо часа"
+  estimated_seconds: 90
+questions:
+  - id: P1
+    type: single
+    title: "Идеальная прогулка на полтора часа — это скорее…"
+    required: false
+    options:
+      - {id: embankment_views, title: "Набережная и виды"}
+      - {id: old_center, title: "Улицы и дворы старого центра"}
+      - {id: parks_green, title: "Парк и зелень"}
+      - {id: city_venues, title: "Город, кофе и заведения"}
+  - id: P2
+    type: multi
+    title: "Что тебе интересно в городе? Выбери от 3 до 5"
+    required: true
+    min_choices: 3
+    max_choices: 5
+    options:
+      - {id: architecture_history, title: "Архитектура и история"}
+      - {id: museums_exhibitions, title: "Музеи и выставки"}
+      - {id: contemporary_art, title: "Современное искусство и стрит-арт"}
+      - {id: parks_nature, title: "Парки и природа"}
+      - {id: water, title: "Вода: набережные, пруды, каналы"}
+      - {id: viewpoints, title: "Смотровые площадки и виды"}
+      - {id: coffee_desserts, title: "Кофе и десерты"}
+      - {id: food_markets, title: "Еда и рынки"}
+      - {id: local_shops, title: "Локальные магазины, книжные, барахолки"}
+      - {id: quiet_courtyards, title: "Тихие дворы и переулки"}
+      - {id: photogenic_places, title: "Фотогеничные места"}
+      - {id: outdoor_sports, title: "Спорт и активность на улице"}
+  - id: P3
+    type: single
+    title: "Рядом открылось место, о котором ты ничего не знаешь. Ты скорее…"
+    required: false
+    options:
+      - {id: go_now, title: "Зайду сразу, интересно"}
+      - {id: read_reviews, title: "Сначала почитаю отзывы"}
+      - {id: if_recommended, title: "Схожу, если кто-то посоветует"}
+      - {id: prefer_known, title: "Вряд ли пойду, мне хватает проверенных мест"}
+  - id: P4
+    type: single
+    title: "Маршрут может привести в место, о котором почти никто не пишет. Это…"
+    required: false
+    options:
+      - {id: the_point, title: "То, ради чего я и иду"}
+      - {id: one_or_two, title: "Интересно, если таких мест одно-два"}
+      - {id: prefer_known, title: "Лучше проверенное"}
+      - {id: only_known, title: "Только известные места"}
+  - id: P5
+    type: single
+    title: "Где тебе комфортнее гулять?"
+    required: false
+    options:
+      - {id: lively, title: "Где людно и живо"}
+      - {id: busy_no_crowd, title: "Скорее людно, но без толпы"}
+      - {id: rather_quiet, title: "Скорее тихо"}
+      - {id: fewer_people, title: "Чем меньше людей, тем лучше"}
+  - id: P6
+    type: single
+    title: "Ты чаще гуляешь…"
+    required: false
+    options:
+      - {id: almost_always_together, title: "Почти всегда с кем-то"}
+      - {id: often_together, title: "Чаще с кем-то"}
+      - {id: often_alone, title: "Чаще один"}
+      - {id: almost_always_alone, title: "Почти всегда один"}
+  - id: P7
+    type: single
+    title: "Перед прогулкой ты обычно…"
+    required: false
+    options:
+      - {id: plan_ahead, title: "Заранее продумываю, куда и когда"}
+      - {id: rough_direction, title: "Примерно понимаю направление"}
+      - {id: wander, title: "Иду куда глаза глядят"}
+  - id: P8
+    type: single
+    title: "Увидел по пути что-то интересное не по маршруту…"
+    required: false
+    options:
+      - {id: turn_now, title: "Сверну не раздумывая"}
+      - {id: turn_if_time, title: "Сверну, если есть время"}
+      - {id: stay, title: "Останусь на маршруте"}
+  - id: P9
+    type: single
+    title: "Твой обычный темп прогулки"
+    required: false
+    options:
+      - {id: fast, title: "Быстрый, люблю пройти много"}
+      - {id: medium, title: "Средний"}
+      - {id: slow, title: "Неспешный, часто останавливаюсь"}
+  - id: P10
+    type: single
+    title: "Сколько комфортно пройти за прогулку?"
+    required: false
+    options:
+      - {id: up_to_3, title: "До 3 км"}
+      - {id: from_3_to_5, title: "3–5 км"}
+      - {id: from_5_to_8, title: "5–8 км"}
+      - {id: over_8, title: "Больше 8 км"}
+  - id: P11
+    type: single
+    title: "Остановки в кафе во время прогулки — это…"
+    required: false
+    options:
+      - {id: must_have, title: "Обязательная часть прогулки"}
+      - {id: if_on_the_way, title: "Хорошо, если по пути"}
+      - {id: rarely, title: "Редко"}
+      - {id: no_stops, title: "Я гуляю без остановок"}
+  - id: P12
+    type: multi
+    title: "Когда чаще всего гуляешь? Выбери всё, что подходит"
+    required: false
+    min_choices: 1
+    max_choices: 5
+    options:
+      - {id: weekday_day, title: "Будни днём"}
+      - {id: weekday_evening, title: "Будни вечером"}
+      - {id: weekend_day, title: "Выходные днём"}
+      - {id: weekend_evening, title: "Выходные вечером"}
+      - {id: late_evening, title: "Поздно вечером"}
+  - id: P13
+    type: multi
+    title: "Есть то, чего лучше избегать?"
+    required: false
+    min_choices: 1
+    max_choices: 6
+    options:
+      - {id: noisy_crowded, title: "Шумные и людные места"}
+      - {id: queues, title: "Очереди"}
+      - {id: stairs, title: "Много лестниц и подъёмов"}
+      - {id: long_transfers, title: "Долгие переходы между точками"}
+      - {id: tourist_spots, title: "Туристические точки"}
+      - {id: bars_alcohol, title: "Бары и алкоголь"}
+      - {id: nothing, title: "Ничего из этого", exclusive: true}

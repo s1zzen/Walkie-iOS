@@ -28,6 +28,7 @@ struct OnboardingFlowView: View {
 }
 
 private struct OnboardingFlowContent: View {
+    private let emailEnabled = Bundle.main.object(forInfoDictionaryKey: "WalkieEmailLoginEnabled") as? Bool ?? true
     @StateObject private var model: OnboardingViewModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -155,7 +156,9 @@ private struct OnboardingFlowContent: View {
                 .padding(24).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
                 .background(WK.C.violet, in: UnevenRoundedRectangle(bottomLeadingRadius: 40, bottomTrailingRadius: 40))
                 if model.isDemo {
-                    Text("Локальный тест доступен отдельно. Для работы с сервером войди через Apple или почту.")
+                    Text(emailEnabled
+                         ? "Локальный тест доступен отдельно. Для работы с сервером войди через Apple или почту."
+                         : "Для работы с сервером войди через Apple. Локальный тест доступен без аккаунта.")
                         .wkFont(.caption, color: WK.C.ink2).padding(.horizontal, 20)
                 }
             }
@@ -220,9 +223,9 @@ private struct OnboardingFlowContent: View {
             VStack(spacing: 18) {
                 infoRow("Профиль и анкета", detail: "Имя, интересы и ответы — для подбора мест", icon: "user")
                 infoRow("Геоданные", detail: "Остаются на телефоне; текущая точка отправляется только по твоей кнопке для построения маршрута", icon: "pin")
-                infoRow("Действия в приложении", detail: "События для проверки качества маршрутов и исследования", icon: "activity")
+                infoRow("Действия в приложении", detail: "Время старта и финиша, посещения мест и действия в приложении передаются серверу при работе с аккаунтом", icon: "activity")
             }.wkCard(padding: 16)
-            Button("Полный текст согласия · версия 1.0") { legalPage = .consent }.wkFont(.calloutS, color: WK.C.violet).underline()
+            Button("Об обработке данных · тестовая версия") { legalPage = .consent }.wkFont(.calloutS, color: WK.C.violet).underline()
             if model.isDemo { Text("Тестовый локальный режим: согласие и время фиксируются на устройстве.").wkFont(.caption, color: WK.C.ink2) }
         }
     }
@@ -342,7 +345,9 @@ private struct OnboardingFlowContent: View {
                             if (error as? ASAuthorizationError)?.code != .canceled { model.errorMessage = userFacingError(error) }
                         }
                     }.signInWithAppleButtonStyle(.black).frame(height: 56).clipShape(Capsule())
-                    WKButton(title: "Войти по почте", kind: .secondary, icon: "mail") { Task { await model.enterEmail() } }
+                    if emailEnabled {
+                        WKButton(title: "Войти по почте", kind: .secondary, icon: "mail") { Task { await model.enterEmail() } }
+                    }
                     Button("Локальный тест без аккаунта") { Task { await model.startLocalDemo() } }.wkFont(.captionS, color: WK.C.ink2).accessibilityIdentifier("onboarding.localDemo")
                 HStack(spacing: 4) {
                     Button("Правила сервиса") { legalPage = .terms }
@@ -442,8 +447,8 @@ private struct OnboardingFlowContent: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(page.title).wkFont(.h1)
                     Text("Тестовая сборка Walkie").wkFont(.bodyS)
-                    Text("Профиль и ответы сохраняются на устройстве и используются для подбора прогулок. Геопозиция и данные движения обрабатываются локально во время активной прогулки. Текущая точка может передаваться серверу по отдельной команде построения маршрута. Локальные файлы можно удалить вместе с данными приложения.").wkFont(.body)
-                    Text("Окончательный юридический текст версии 1.0 ещё не включён в handoff. Этот экран описывает поведение тестовой сборки и должен быть заменён утверждённым текстом перед публичным пилотом.").wkFont(.callout, color: WK.C.ink2)
+                    Text("При входе в аккаунт сервер получает профиль, ответы анкеты, выбранные точки маршрута и события прогулки. В события входят время старта и завершения, идентификаторы посещённых мест и время посещения. Текущая точка передаётся по твоей команде для построения или перестроения маршрута. GPS-трек остаётся на устройстве.").wkFont(.body)
+                    Text("В локальном тесте данные прогулки остаются на устройстве. Отдельно можно включить построение на сервере или пройти тестовое задание. Перед заданием приложение запросит согласие на передачу параметров и ответов. Тестовые ответы хранятся отдельно.").wkFont(.callout, color: WK.C.ink2)
                 }.padding(20)
             }.background(WK.C.canvas).navigationTitle(page.title).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Готово") { legalPage = nil } } }

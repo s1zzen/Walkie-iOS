@@ -5,6 +5,7 @@ import WalkieCore
 struct PlaceDetailView: View {
     let poi: RoutePOI
     @ObservedObject var product: ProductViewModel
+    var hideReasons = false
     var details: LiveRouteDetails.Stop? = nil
     var pageLabel: String? = nil
     var onPrevious: (() -> Void)? = nil
@@ -19,13 +20,16 @@ struct PlaceDetailView: View {
                     Text(details?.category ?? poi.displayCategory).wkFont(.captionS, color: WK.C.ink2)
                     Text(poi.name).wkFont(.h1)
                     HStack(spacing: 8) {
-                        if let seconds = details?.walkSeconds { WKChip(title: "\(seconds / 60) мин от предыдущей", icon: "steps") }
+                        if let details {
+                            WKChip(title: "\(details.walkMinutes) мин " + (onPrevious == nil ? "от старта" : "от предыдущей точки"), icon: "steps")
+                        }
                         if let rating = details?.rating { WKChip(title: rating.formatted(.number.precision(.fractionLength(1))), icon: "star") }
                     }
                     if let hours = details?.hours {
                         Text(hours).wkFont(.calloutS, color: details?.openNow == false ? WK.C.ink2 : WK.C.mint).padding(12).background(WK.C.mintSoft, in: RoundedRectangle(cornerRadius: 16))
                     }
                     Text(poi.description ?? "Описание места пока не добавлено.").wkFont(.body, color: WK.C.ink2)
+                    if !hideReasons {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) { WKIconBadge(icon: "sparkles", size: 32, radius: 12); Text("Почему в маршруте").wkFont(.bodyS) }
                         let reasons = details?.reasons ?? poi.recommendationReasons
@@ -36,6 +40,7 @@ struct PlaceDetailView: View {
                             ForEach(reasons, id: \.self) { reason in Text(reason).wkFont(.calloutS, color: WK.C.violet).padding(.horizontal, 12).padding(.vertical, 8).background(WK.C.surface, in: Capsule()) }
                         }
                     }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(WK.C.violetSoft, in: RoundedRectangle(cornerRadius: 24))
+                    }
                     if let address = details?.address { Text(address).wkFont(.body, color: WK.C.ink2) }
                     if details == nil { Text("Локальный пример. Часы работы и доступность не проверены.").wkFont(.caption, color: WK.C.ink3) }
                     if let message = product.errorMessage { WKBanner(title: message, icon: "alert", kind: .error) }

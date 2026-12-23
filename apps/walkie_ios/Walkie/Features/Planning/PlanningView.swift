@@ -11,6 +11,8 @@ struct PlanningView: View {
     var onOpenHistory: (() -> Void)? = nil
     var socialEnabled = false
     @State private var showsBuilder = false
+    @StateObject private var rehearsal = RehearsalModel()
+    @State private var showsRehearsal = false
     @State private var showsTogether = false
     @State private var showsNotifications = false
     @State private var resumePrompts: Set<String> = []
@@ -25,18 +27,6 @@ struct PlanningView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
-                    if localDemo || ProcessInfo.processInfo.environment["WALKIE_OFFLINE_DEMO"] == "1" {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Toggle("Маршруты с сервера", isOn: $demoServerRoutes)
-                                .tint(WK.C.violet)
-                                .accessibilityIdentifier("planning.serverRoutes")
-                                .disabled(walk.hasOpenSession || model.isLoading || model.isPreparingContext)
-                            Text(demoServerRoutes
-                                 ? "Используется сохранённая серверная сессия. Начало, финиш и ответы отправляются API; GPS-трек остаётся на телефоне. Если вход ещё не выполнен: Профиль → Учётная запись → Выйти, затем войди по почте или Apple."
-                                 : "Локальные примеры: линия соединяет места и может пересекать воду и здания. Она не предназначена для пешеходной навигации.")
-                                .wkFont(.caption, color: WK.C.ink2)
-                        }.wkCard()
-                    }
                     if walk.hasOpenSession {
                         Button { walk.resumeAction("continue_walk"); onOpenWalk() } label: { WKBanner(title: "Прогулка продолжается", message: "Вернуться к карте и оставшимся местам →", icon: "steps", kind: .info) }.buttonStyle(.plain)
                             .onAppear { showWalkResumePrompt() }
@@ -51,16 +41,36 @@ struct PlanningView: View {
                             } label: {
                                 Text("Продолжить").frame(maxWidth: .infinity)
                             }.buttonStyle(WKButtonStyle(kind: .dark, height: 44))
-                            Button(isForgettingDraft ? "Убираем…" : "Забыть черновик") {
+                            Button {
                                 isForgettingDraft = true
                                 Task {
                                     if await model.forgetDraft() { showsDraftResume = false }
                                     isForgettingDraft = false
                                 }
-                            }.wkFont(.captionS, color: WK.C.ink2)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .accessibilityIdentifier("planning.forgetDraft")
+                            } label: {
+                                Text(isForgettingDraft ? "Убираем…" : "Забыть черновик")
+                                    .wkFont(.captionS, color: WK.C.ink2)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityIdentifier("planning.forgetDraft")
                         }.onAppear { if resumePrompts.insert(model.request.requestID).inserted { model.event("resume_prompt_shown", ["kind": "route_draft"]) } }
+                    }
+                    // Keep the hero and draft actions together, above variable-height demo controls.
+                    if localDemo || ProcessInfo.processInfo.environment["WALKIE_OFFLINE_DEMO"] == "1" {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Toggle("Маршруты с сервера", isOn: $demoServerRoutes)
+                                .tint(WK.C.violet)
+                                .accessibilityIdentifier("planning.serverRoutes")
+                                .disabled(walk.hasOpenSession || model.isLoading || model.isPreparingContext)
+                            Text(demoServerRoutes
+                                 ? "Начало, финиш и ответы отправляются на сервер. GPS-трек остаётся на телефоне. Если нет сохранённой сессии, выйди из профиля и войди через Apple."
+                                 : "Локальные примеры соединяют места прямыми линиями, которые могут пересекать воду и здания. Для навигации они не подходят.")
+                                .wkFont(.caption, color: WK.C.ink2)
+                            if RehearsalModel.base != nil && !demoServerRoutes && !walk.hasOpenSession {
+                                Button("Тест прогулок · Route и Together") { showsRehearsal = true }
+                                    .wkFont(.captionS, color: WK.C.violet).accessibilityIdentifier("planning.rehearsal")
+                            }
+                        }.wkCard()
                     }
                     HStack(alignment: .top, spacing: 12) {
                         if socialEnabled { Button { showsTogether = true } label: {
@@ -114,6 +124,21 @@ struct PlanningView: View {
                         opensRouteAfterBuilder = true
                         showsBuilder = false
                     })
+                }
+                .sheet(isPresented: $showsRehearsal, onDismiss: {
+                    if opensRouteAfterBuilder { opensRouteAfterBuilder = false; showsRoute = true }
+                }) {
+                    RehearsalView(model: rehearsal) { plan in
+                        guard !walk.hasOpenSession, await model.selectSavedRoute(plan) else { return false }
+                        opensRouteAfterBuilder = true
+                        return true
+                    }
+                }
+                .onChange(of: walk.record?.state) { _, _ in
+                    if (localDemo || ProcessInfo.processInfo.environment["WALKIE_OFFLINE_DEMO"] == "1") && !demoServerRoutes {
+                        let record = walk.record
+                        Task { await rehearsal.record(record) }
+                    }
                 }
                 .sheet(isPresented: $showsTogether) { TogetherPlaceholderView() }
                 .sheet(isPresented: $showsNotifications) {

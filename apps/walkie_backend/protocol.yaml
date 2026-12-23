@@ -1,0 +1,101 @@
+# Параметры протокола эксперимента НИР 3. Замораживаются 25.10.2026, версия пишется в каждую версию маршрута.
+# Значения с пометкой "черновик" – до приемки 23–25.10.
+version: "0.5-draft"
+timezone: Europe/Moscow
+
+k_levels: [3, 5, 8]
+# Уровень доступен только с этого бюджета (приемка 18.10: иначе доля n_actual < k выше 10%).
+k_min_budget_s: {5: 5400, 8: 10800}
+k_salt: "walkie-nir3-k"
+branch_salt: "walkie-nir3-c"
+
+candidates_top: 50            # K из гипотезы
+# Разнообразие (18.10: без него маршрут из 5 кофеен): кандидатов одной категории в топ-K, мест одной категории и заведений в маршруте.
+candidates_per_interest: 10
+max_same_interest: 2
+max_venues: 2
+tolerance_min: 0.5            # 0,5 T ≤ D (приемка 18.10: при 0,75 T короткие посещения не заполняют длинную прогулку)
+tolerance_max: 1.10           # D ≤ 1,10 T
+budget_min_s: 1800
+budget_max_s: 14400
+budget_presets_s: [3600, 5400, 7200, 10800]
+min_places: 3
+
+radius_initial_m: 1500        # черновик
+radius_step_m: 750            # черновик
+radius_max_m: 4500            # черновик; пересмотр, если доля n_actual < k на k = 8 > 10%
+
+visit_radius_m: 40            # r, черновик
+min_dwell_s: 60               # t, черновик
+tortuosity: 1.3
+default_speed_kmh: 4.5
+default_distance_limit_m: 8000
+long_leg_limit_m: 1500        # P13 "Долгие переходы"
+max_alternatives: 5
+
+start_window_s: 172800        # 48 ч
+inactivity_timeout_s: 1800    # τ
+walk_stale_after_s: 21600     # 6 ч
+rating_reminder_after_s: 7200 # UC-19 ход 5а, черновик
+invite_link_ttl_s: 1209600     # 14 дней, S-28
+steps_daily_max: 60000        # порог правдоподобия суточных шагов, UC-27 ход 1а, черновик
+generation_long_wait_s: 15
+
+phrase_confidence_min: 0.6    # черновик, открытый вопрос 1 юскейсов
+phrase_parse_timeout_s: 12    # разбор фразы C2 и корректировки; сбой → признаки выводятся автоматически
+phrase_max_length: 140        # S-46
+group_max_members: 4          # с инициатором, UC-28
+group_min_ready: 2            # заполнивших анкету и голосов для итога, UC-30, UC-32
+group_collect_s: 86400        # срок ожидания анкет, UC-30 ход 1а, черновик
+group_reminder_after_s: 14400 # напоминание не ответившим, UC-30 шаг 2, черновик
+group_vote_s: 43200           # срок голосования, UC-32 ход 6а, черновик
+group_finish_after_s: 172800  # сводка группы, если не все прошли, UC-34 шаг 4, черновик
+group_variants: 5             # UC-31
+group_variant_places: 5       # UC-31
+
+# Детектор схода UC-17 (черновик, значения)
+detector:
+  variant: B1
+  corridor_m: 50
+  confirm_s: 30
+  steps_window_s: 60
+  mute_after_false_s: 300
+  renotify_interval_s: 120
+  renotify_max: 3
+
+# Время посещения по категории, с. Приемка 18.10: сокращено, иначе k = 8 не укладывается в 3 ч.
+visit_s:
+  architecture_history: 300
+  museums_exhibitions: 2400
+  contemporary_art: 600
+  parks_nature: 600
+  water: 600
+  viewpoints: 300
+  coffee_desserts: 900
+  food_markets: 1200
+  local_shops: 600
+  quiet_courtyards: 300
+  photogenic_places: 300
+  outdoor_sports: 600
+
+# Время посещения названного во фразе типа места, с: сеанс в кино, спектакль, баня. Без упоминания во фразе –
+# по категории (Большой театр в обычной прогулке – фасад на 5 минут).
+named_visit_s:
+  cinema: 7200
+  theatre: 9000
+  concert_hall: 7200
+  planetarium: 3600
+  aquarium: 3600
+  zoo: 5400
+  theme_park: 5400
+  bowling_alley: 3600
+  escape_game: 3600
+  amusement_arcade: 2700
+  sauna: 7200
+  public_bath: 7200
+  ice_rink: 3600
+  swimming_pool: 3600
+  water_park: 7200
+  nightclub: 7200
+  karaoke_box: 5400
+  hookah_lounge: 3600

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Вход в аналитику · Walkie</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #152d28;
+      background: #f3f6f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      display: grid;
+      min-height: 100vh;
+      min-height: 100svh;
+      place-items: center;
+      margin: 0;
+      padding: clamp(14px, 4vw, 36px);
+    }
+    main {
+      width: min(100%, 440px);
+      background: white;
+      border: 1px solid #d5dfd9;
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 0 18px 56px -28px #173a3240;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      position: relative;
+      isolation: isolate;
+      gap: 11px;
+      height: 118px;
+      padding-inline: clamp(20px, 6vw, 36px);
+      background: #173a32;
+      color: white;
+      font-weight: 750;
+      font-size: 34px;
+      letter-spacing: -.06em;
+    }
+    .route { position: absolute; inset: 0 0 0 auto; height: 100%; max-width: 48%; z-index: -1; }
+    form { padding: clamp(20px, 6vw, 36px); }
+    h1 { font-size: clamp(24px, 6vw, 31px); line-height: 1.15; letter-spacing: -.04em; margin: 0 0 10px; }
+    p { margin: 0; font-size: 15px; color: #526963; }
+    label { display: block; font-size: 15px; font-weight: 600; margin: 24px 0 7px; }
+    input, button { width: 100%; border-radius: 10px; font: inherit; }
+    input { border: 1px solid #acc1b7; padding: 11px 13px; color: inherit; background: #fbfcfa; }
+    input::placeholder { color: #566d64; }
+    :focus-visible { outline: 3px solid #23836c; outline-offset: 3px; }
+    [role="alert"] {
+      background: #fff0e6;
+      color: #823017;
+      padding: 10px 12px;
+      margin-top: 16px;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+    }
+    [role="alert"]:empty { display: none; }
+    button {
+      background: black;
+      color: white;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      margin-top: 22px;
+      height: 44px;
+      padding: 0 12px 0 0;
+      cursor: pointer;
+      font-size: 19px;
+      font-weight: 500;
+    }
+    button:active { opacity: .8; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="37" height="37" viewBox="0 0 42 42" aria-hidden="true">
+        <rect width="42" height="42" rx="14" fill="#bef28b"/>
+        <path d="m8 15 7 15 5-11 5 11 9-22" fill="none" stroke="#1b332f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>walkie
+      <svg class="route" width="211" height="118" viewBox="0 0 211 118" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+        <g stroke="#2d5147" stroke-width="3">
+          <path d="M1 126 80-9M48 124l81-140M99 130l84-150M152 130l81-141M22 4l196 114M83-9l141 82M8 45l146 85M157-8l62 36"/>
+          <path d="M-5 109Q121 121 132 55T151-9" stroke-width="8"/>
+        </g>
+        <path d="m45 82 24-41q4-7 11-3l62 36q7 4 11-3l22-38" stroke="#bef28b" stroke-width="4" stroke-linecap="round"/>
+        <g stroke="#173a32" stroke-width="3" fill="#fff">
+          <circle cx="45" cy="82" r="7"/><circle cx="111" cy="56" r="6"/>
+          <circle cx="175" cy="33" r="9" fill="#bef28b"/>
+        </g>
+      </svg>
+    </header>
+    <form method="post" action="/analytics/start">
+      <h1>Вход в аналитику</h1>
+      <p id="help">При первом входе введите личный код приглашения. В следующий раз достаточно войти с Apple.</p>
+      <input type="hidden" name="csrf" value="PLACEHOLDER_CSRF">
+      <label for="code">Код приглашения</label>
+      <input id="code" name="code" type="password" placeholder="Только при первом входе" autocomplete="one-time-code" aria-describedby="help">
+      <p role="alert">PLACEHOLDER_ERROR</p>
+      <button type="submit">
+        <img alt="" width="44" height="44" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIQAAACECAYAAABRRIOnAAAAAXNSR0IArs4c6QAABLJJREFUeJzt3eFx4jAQhuG9ayBKB0oHLkGpAHcAJdAB7gCoAFMBSQV2KsAdoFRgpwLdjwSGJcHAYbJa8z0z+pUbZgfekx0Dzh8iCgTw5a/0ABAXBAEMggAGQQCDIIBBEMAgCGAQBDAIAhgEAQyCAAZBAIMggEEQwCAIYBAEMAgCGAQBDIIABkEAgyCAQRDAIAhgEAQwCAIYBAEMggAGQQCDIIBBEGcwxtBkMqGiKKiua+lxbi5g/byMMWE6nYZD0nPdeIkPEOVK0zTUdf0tBgRxh2s0Gv0YQgghlGUpPt8tF84hDjjnaLFYHP15WZa/OI0M8SpjWcaYo4eJrSRJxOe88RIfIJqV53lrDH0/XCCIvWWtbY0hhBCcc+Jz3nrhHOJLmqatP5/P53dx/kAUQZUxrPV6fXRnqKoqGGPEZ/ylJT5AFKvtvOGOYkAQRD+fPzRNE8bjsfhsCEJgJUmyC8F7H7Isu7ddYbf+bKu4d9Za8t63/pskSejh4YGIiN7e3n5jLBHiVXa5jDFhOByG1WoVNpvN7n9+XdehKIownU6DtfasxxoMBmGxWLDH2bdery96PCVLfIDOQphMJievJey/mMPh8NuhwVobptPpySuWh4qi6EsY4gNcvZxzF7+Ah3EURXF0JzhXXddhNBqJPx93HUTbO5NSlEchPsB/rzRNpV/7o9I0FX9+7ioIa+1Vh4lbU/xGmPgA/7XaLjVLy/Nc/Pm5qyBiPG/YUh6DziBi3R0UHyb0BuGck37df9Q0TS+uQ6j7PMSpzy1Imc1mJy99a6DuvYz1ek1JkkiP8c3j4yM1TSM9xtVU7RDGmChjeH197UUMRMqCiDEGon59NF9VELGqqkp6hM6oCiLWHaJPVAVhjJEeofdUBQG3hyA60KedS1UQsV74cc5Jj9AZBNGBwWAgPUJnEEQHrLW9+Q1I3aXrEOIctyxLen5+lh7jaqp2CKJ4vw/hnIv2jbdLqAsi5svEi8VC/aEDQXTIGENFUaiPQvxDGZeupmmkPw/Tqq5rtZ+6VrdDEMW9SxB97hSr1YpWqxVZa6XHuYjKIPI8lx7hLGmaqjt8qPu1c6tpmt03sWP1/v6OHeK3zGYz6RFO0rKT7VO7Q1hrabPZSI/R6unpKdqrq8eo3SG897RcLqXHOGq5XKqLgUjxDkH0eTbvvY/yXELj7kCkeIcg+jyxjPFcYj6fq4xhS/xiyLWrqirpa1E73nvtNywTH+DqtX8XOWk9uP2x+ACdrCzLpFsIs9lM/HlAEHurLEuxGHp0+2PxATpbxhiR84m+fPObqIc3Lk2ShMqyvOhX0cMP3ezfoPSUj48Pcs716ttb4lV2vc7ZKfI8b32L2jl38g+qVFXVx7+wIz7AzdZoNGJhVFUVsiy7aHu31obxeBzKsgze++C9Dy8vL9pvPXh09e6QAddRfaUSuocggEEQwCAIYBAEMAgCGAQBDIIABkEAgyCAQRDAIAhgEAQwCAIYBAEMggAGQQCDIIBBEMAgCGAQBDAIAhgEAQyCAAZBAIMggEEQwCAIYBAEMAgCGAQBDIIABkEAgyCAQRDAIAhgEAQwCAIYBAEMggAGQQCDIIBBEMAgCGD+Ab3yeUW3Q38pAAAAAElFTkSuQmCC">
+        Войти с Apple
+      </button>
+    </form>
+  </main>
+</body>
+</html>

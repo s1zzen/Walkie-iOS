@@ -1,0 +1,7 @@
+body{font:17px/1.5 system-ui;color:#222039;background:#f4f3fc;margin:0}
+main{max-width:480px;margin:6vh auto;padding:26px;border-radius:26px;background:white}
+small{font-weight:bold;color:#5940c5;letter-spacing:.07em}
+button,input,select{box-sizing:border-box;font:inherit;width:100%;margin:7px 0 16px;padding:13px;border:1px solid #ccc;border-radius:16px}
+button{color:white;background:#5940c5;cursor:pointer;border:none}
+#status{color:#a43442}
+input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin:0 10px}

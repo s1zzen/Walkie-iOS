@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #141414;
+  background: white;
+}
+body { max-width: 1440px; margin: auto; padding: 24px; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+h1 { margin: 0; font-size: clamp(26px, 4vw, 36px); letter-spacing: -.04em; }
+h2 { font-size: 22px; margin: 26px 0 12px; }
+h3 { font-size: 16px; font-weight: 600; margin: 0; }
+header p, footer, #basis, #notice { color: #555; font-size: 13px; margin: 4px 0; }
+button {
+  background: white;
+  border: 1px solid #888;
+  padding: 7px 12px;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+nav { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 22px 0 14px; }
+nav a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+nav a[aria-current] { font-weight: 720; text-decoration-thickness: 3px; }
+#sections { font-size: 14px; }
+#sections:empty { display: none; }
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+figure { margin: 0; padding: 16px; border: 1px solid #ddd; border-radius: 8px; grid-column: span 6; }
+.major { grid-column: span 8; }
+.interval { grid-column: span 4; }
+.empty { height: 240px; display: grid; place-items: center; color: #555; font-size: 14px; }
+footer { margin-top: 20px; }
+:focus-visible { outline: 2px solid #111; outline-offset: 4px; }
+@media (max-width: 899px) { .grid { grid-template-columns: 1fr; } figure, .major, .interval { grid-column: auto; } }
+header { flex-wrap: wrap; }
+header label { margin-left: auto; }
+.journal { color: #15574b; font-weight: 600; text-underline-offset: 4px; }
+.journal:hover { color: #0c362d; }
+#logout button { border-color: #ccd9d5; color: #415f57; }
+#logout button:hover { background: #eff5f0; }
+select { padding: 7px; font: inherit; border-radius: 6px; background: white; }
+body:has(option[value="demo"]:checked) #run { color: #854309; font-weight: 650; }
+.metric { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin-top: 16px; font-size: 15px; }
+.metric strong { font-variant-numeric: tabular-nums; }
+.metric progress { grid-column: 1 / -1; width: 100%; height: 9px; accent-color: #166658; }
+@media (max-width: 550px) { header label { margin-left: 0; } .metric { grid-template-columns: 1fr; } }

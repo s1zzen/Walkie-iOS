@@ -1,0 +1,27 @@
+name: walkie-admin
+services:
+  console:
+    build:
+      context: ../..
+      dockerfile: apps/walkie_admin/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    env_file: .env
+    environment:
+      WALKIE_ADMIN_DB_MODE: direct
+      PGHOST: db
+      PGDATABASE: walkie
+      PGUSER: walkie_admin_reader
+      PGCONNECT_TIMEOUT: 5
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    volumes:
+      - ./observations:/observations:ro
+    networks: [backend]
+networks:
+  backend:
+    name: walkie_default
+    external: true

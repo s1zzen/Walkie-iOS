@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Walkie Together | Прототип</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f2ed;color:#121316;font:16px/1.45 system-ui,sans-serif}
+header,main{max-width:840px;margin:auto;padding:20px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #d6d3cc}
+header b{font-size:23px;letter-spacing:-.06em}header small{color:#5c5f66}nav,.controls,.actions{display:flex;flex-wrap:wrap;gap:8px}
+button,select{font:inherit;cursor:pointer}button{border:1px solid #d6d3cc;background:white;border-radius:12px;padding:10px 14px;color:#121316}
+button:focus-visible,select:focus-visible{outline:3px solid #5b3df5;outline-offset:3px}
+nav button[aria-pressed=true],.primary{background:#5b3df5;color:white;border-color:#5b3df5}
+.controls{margin:18px 0;align-items:center;color:#5c5f66}.controls select{padding:7px;border-radius:8px;background:white}
+article{background:white;border:1px solid #e2dfd7;border-radius:22px;padding:clamp(20px,5vw,40px);margin-top:16px}
+h1{font-size:clamp(25px,5vw,38px);line-height:1.13;letter-spacing:-.045em;margin:0 0 12px}
+h2{font-size:18px;margin:0}.subtitle{color:#5c5f66;margin:0 0 20px}
+.route{border:1px solid #dedbe7;border-radius:12px;padding:13px;margin:10px 0;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px}
+.route.chosen{border-color:#5b3df5;background:#f8f6ff}.route small{color:#5c5f66;display:block}.route .actions{grid-column:1/-1}
+.status{background:#ddf6ea;padding:12px;border-radius:10px;margin-top:12px}.status:empty{display:none}
+footer{color:#5c5f66;font-size:13px;margin-top:24px}@media(max-width:500px){header small{font-size:11px}nav button{flex:1;padding:8px}.controls{font-size:14px}}
+</style>
+<header><b>Walkie Together</b><small>Кликабельный макет · НИР-3</small></header>
+<main><nav aria-label="Исследование"></nav><div class="controls"><label>Вариант <select id="arm"><option>A</option><option>B</option></select></label><button id="reset">Сначала</button></div>
+<article id="view"></article><div id="status" class="status" role="status"></div><footer>Учебный сценарий. Действия остаются в этой вкладке. Для проверки записи событий запустите модуль из архива.</footer></main>
+<script>
+const names=['Г1 · Маршрут','Г2 · Оплата','Г3 · Приглашение'];
+const routes=[['Дворы и кофейня','35 мин'],['Вдоль набережной','36 мин'],['Книжный и парк','37 мин']];
+const nav=document.querySelector('nav'),view=document.querySelector('#view'),statusBox=document.querySelector('#status'),arm=document.querySelector('#arm');
+let page=0,stage=0,selected=0,vote=-1,phase='intent',message='';
+function reset(){stage=0;selected=0;vote=-1;message='';draw()}
+function btn(label,fn,primary=false){let b=document.createElement('button');b.textContent=label;if(primary)b.className='primary';b.onclick=fn;return b}
+function title(name,sub){view.replaceChildren();let h=document.createElement('h1'),p=document.createElement('p');h.textContent=name;p.className='subtitle';p.textContent=sub;view.append(h,p)}
+function action(label,fn,primary=false){view.append(btn(label,fn,primary))}
+function step(n){stage=n;message='';draw()}
+function itinerary(){
+ title(stage?'Прогулка запущена':'Маршрут на субботу',stage?routes[selected][0]:'Компания выбрала время. Организатор может начать без голосования.');
+ if(stage)return;
+ const count=arm.value==='A'?1:3;
+ for(let i=0;i<count;i++){
+  const card=document.createElement('section');card.className='route'+(selected===i?' chosen':'');
+  const desc=document.createElement('div'),h=document.createElement('h2'),sm=document.createElement('small'),score=document.createElement('span'),acts=document.createElement('div');
+  h.textContent=routes[i][0];sm.textContent='5 точек · '+routes[i][1];score.textContent=vote===i?'1 голос':'0 голосов';acts.className='actions';desc.append(h,sm);
+  acts.append(btn('Голосую за маршрут',()=>{vote=i;message='Голос сохранен';draw()}),btn(selected===i?'Выбран организатором':'Выбрать',()=>{selected=i;message='Выбор сохранен';draw()}));card.append(desc,score,acts);view.append(card)
+ }
+ action('Начать прогулку',()=>step(1),true)
+}
+function payment(){
+ if(stage===0){title('Первая прогулка бесплатно','Общая ссылка и сбор ответов друзей включены.');action('Поделиться первым планом',()=>step(1),true);return}
+ if(stage===1){title('Первый план открыт друзьям','Организатор возвращается за новой прогулкой.');action('Посмотреть следующий план',()=>step(2),true);return}
+ if(stage===2){title('Следующий маршрут готов','Дворы и кофейня · 5 точек · 35 мин');action('Открыть доступ группе',()=>step(3),true);return}
+ if(stage===3){title(arm.value==='A'?'Подписка на 30 суток':'Одна прогулка',arm.value==='A'?'299 ₽ сейчас и каждые 30 суток при продлении. Общие планы и ответы друзей в течение периода.':'299 ₽ один раз. Общий доступ и ответы друзей для этой прогулки.');let label=document.createElement('label');label.textContent='Фаза проверки ';let sel=document.createElement('select');sel.innerHTML='<option value="intent">Намерение</option><option value="paid">Платежный пилот (имитация)</option>';sel.value=phase;sel.onchange=()=>{phase=sel.value};label.append(sel);view.append(label,document.createElement('hr'));action('Купить за 299 ₽',()=>step(4),true);return}
+ title(phase==='intent'?'Спасибо за интерес':'Тестовая оплата подтверждена',phase==='intent'?'Идет проверка спроса. Оплата не оформлялась.':'Макет показывает подтверждение провайдера. Реального списания нет.')
+}
+function invitation(){
+ if(stage===0){title('Вас зовут на прогулку',arm.value==='A'?'Друг поделился ссылкой на маршрут.':'Друг спрашивает, подходит ли вам маршрут.');action(arm.value==='A'?'Открыть маршрут':'Ответить по маршруту',()=>step(1),true);return}
+ title('Подходит маршрут?','Дворы и кофейня · суббота · 35 мин');for(let s of ['Подходит','Не подходит'])action(s,()=>{message='Организатор увидит ваш ответ: '+s;draw()},s==='Подходит')
+}
+function draw(){nav.replaceChildren();names.forEach((s,i)=>{const b=btn(s,()=>{page=i;reset()});b.setAttribute('aria-pressed',String(i===page));nav.append(b)});[itinerary,payment,invitation][page]();statusBox.textContent=message}
+arm.onchange=reset;document.querySelector('#reset').onclick=reset;draw()
+</script></html>

@@ -113,7 +113,7 @@ struct WalkView: View {
             }.buttonStyle(.plain)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(model.distanceToNext(in: plan)).wkFont(.h3, color: WK.C.violet)
-                Text("по прямой").wkFont(.caption, color: WK.C.ink2)
+                Text(plan.isDemo ? "по прямой" : "по маршруту").wkFont(.caption, color: WK.C.ink2)
             }
         }.padding(12).wkGlass(radius: 28)
     }
@@ -137,12 +137,14 @@ struct WalkView: View {
                 stat("clock", model.elapsedText, "с паузами")
             }
             if !model.hasOpenSession {
-                Toggle("Пилот дипломного исследования", isOn: Binding(get: { model.coordinator.researchEnabled }, set: { model.coordinator.researchEnabled = $0 }))
+                #if DEBUG
+                Toggle("Локальная диагностика GPS", isOn: Binding(get: { model.coordinator.researchEnabled }, set: { model.coordinator.researchEnabled = $0 }))
                     .wkFont(.captionS).tint(WK.C.violet).accessibilityIdentifier("walk.researchOptIn")
                 if model.coordinator.researchEnabled {
                     Text("Согласие на локальную запись GPS и шагов. Наблюдатель размечает положение по местности. Экспорт — по вашей команде.")
                         .wkFont(.caption, color: WK.C.ink2)
                 }
+                #endif
                 WKButton(title: "Начать прогулку", icon: "play") { Task { await model.start(route: plan) } }
                     .disabled(model.isBusy || model.coordinator.storageUnavailable).accessibilityIdentifier("walk.start")
             } else {

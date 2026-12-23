@@ -53,7 +53,7 @@ struct RouteReadyView: View {
                 Text("Маршрут готов").wkFont(.h1).accessibilityIdentifier("route.title")
                 HStack(spacing: 8) {
                     WKChip(title: (metadata == nil ? "≈ " : "") + "\(Int((Double(metadata?.durationSeconds ?? plan.estimatedMinutes * 60) / 60).rounded(.up))) мин", icon: "clock", bg: WK.C.canvas)
-                    WKChip(title: (metadata == nil ? "≈ " : "") + String(format: "%.1f км", Double(metadata?.distanceMeters ?? Int(plan.approximateDistanceMeters)) / 1_000), icon: "steps", bg: WK.C.canvas)
+                    WKChip(title: (metadata == nil ? "≈ " : "") + WalkingDistanceLabel.text(meters: metadata.map { Double($0.distanceMeters) } ?? plan.approximateDistanceMeters), icon: "steps", bg: WK.C.canvas)
                     WKChip(title: "\(plan.pois.count) мест", icon: "pin", bg: WK.C.canvas)
                 }
                 if plan.isDemo { Text("Демо · условная линия, проходы не проверены").wkFont(.caption, color: WK.C.ink2) }
@@ -65,17 +65,23 @@ struct RouteReadyView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(plan.pois.enumerated()), id: \.element.id) { index, poi in
+                            let stop = metadata?.stops.first { $0.placeID == poi.id }
                             Button { planning?.event("place_card_opened", ["route_id": plan.routeID, "place_id": poi.id, "from": "list"]); selectedPlace = poi } label: {
                                 HStack(spacing: 12) {
                                     Text("\(index + 1)").wkFont(.captionS, color: .white).frame(width: 28, height: 28).background(WK.C.violet, in: Circle())
                                     WKIconBadge(icon: categoryIcon(for: poi), bg: WK.C.mintSoft, fg: WK.C.mint, size: 40, radius: 13)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(poi.name).wkFont(.bodyS).multilineTextAlignment(.leading)
-                                        Text(metadata?.stops.first(where: { $0.placeID == poi.id })?.category ?? poi.displayCategory).wkFont(.caption, color: WK.C.ink2)
+                                        Text(stop?.category ?? poi.displayCategory).wkFont(.caption, color: WK.C.ink2)
+                                        if let reason = stop?.reasons.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                                            Text(reason).wkFont(.caption, color: WK.C.ink2)
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
+                                        }
                                     }
                                     Spacer(minLength: 0)
-                                    if let seconds = metadata?.stops.first(where: { $0.placeID == poi.id })?.walkSeconds {
-                                        Text("\(seconds / 60) мин").wkFont(.captionS, color: WK.C.ink2)
+                                    if let stop {
+                                        Text("\(stop.walkMinutes) мин").wkFont(.captionS, color: WK.C.ink2)
                                     }
                                 }.padding(.vertical, 10).contentShape(Rectangle())
                             }.buttonStyle(.plain).accessibilityIdentifier("route.place.\(index)")
@@ -84,12 +90,14 @@ struct RouteReadyView: View {
                 }.frame(maxHeight: 270)
                 if let actionError = actionError ?? preview.errorMessage { WKBanner(title: actionError, icon: "alert", kind: .error) }
                 if let message = walk.coordinator.errorMessage { Text(message).wkFont(.caption, color: WK.C.danger) }
-                if !walk.hasOpenSession {
+                #if DEBUG
+                if !walk.hasOpenSession && !plan.id.hasPrefix("qa-") {
                     Toggle("Записать прогулку для дипломного исследования", isOn: Binding(get: { walk.coordinator.researchEnabled }, set: { walk.coordinator.researchEnabled = $0 })).wkFont(.captionS)
                     if walk.coordinator.researchEnabled {
                         Text("Исследовательские логи сохраняются только на телефоне. Решения сравниваемых алгоритмов скрыты во время прогулки.").wkFont(.caption, color: WK.C.ink2)
                     }
                 }
+                #endif
                 HStack(spacing: 10) {
                     Button {
                         if requiresExternalNavigation { externalMaps() }
@@ -103,7 +111,7 @@ struct RouteReadyView: View {
                         }
                     }.buttonStyle(WKButtonStyle()).disabled(!preview.isRestored || walk.isBusy || preview.isBusy || isRebuilding || walk.coordinator.storageUnavailable).accessibilityIdentifier("route.start")
                     Button { showsEditMenu = true } label: { WKIcon(name: "edit", size: 22).frame(width: 24) }
-                        .buttonStyle(WKButtonStyle(kind: .secondary, fullWidth: false)).disabled(!preview.isRestored || walk.hasOpenSession || preview.isBusy || isRebuilding).accessibilityIdentifier("route.edit")
+                        .buttonStyle(WKButtonStyle(kind: .secondary, fullWidth: false)).disabled(plan.id.hasPrefix("qa-") || !preview.isRestored || walk.hasOpenSession || preview.isBusy || isRebuilding).accessibilityIdentifier("route.edit")
                         .accessibilityLabel("Изменить маршрут")
                 }
             }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
@@ -206,7 +214,7 @@ private struct RoutePlaceDetailPager: View {
     }
     var body: some View {
         let poi = plan.pois[index]
-        PlaceDetailView(poi: poi, product: product, details: details?.stops.first(where: { $0.placeID == poi.id }),
+        PlaceDetailView(poi: poi, product: product, hideReasons: plan.id.hasPrefix("qa-"), details: details?.stops.first(where: { $0.placeID == poi.id }),
             pageLabel: "\(index + 1) / \(plan.pois.count)",
             onPrevious: index > 0 ? { index -= 1 } : nil,
             onNext: index + 1 < plan.pois.count ? { index += 1 } : nil)
@@ -223,18 +231,22 @@ private struct RouteShareSheet: UIViewControllerRepresentable {
 struct ProductRouteMap: View {
     let plan: RoutePlan
     @State private var position: MapCameraPosition = .automatic
+    @State private var viewport = RouteViewport()
     var body: some View {
         Map(position: $position, interactionModes: [.pan, .zoom]) {
             ForEach(plan.legs) { leg in
                 MapPolyline(coordinates: leg.coordinates.map(\.clLocation)).stroke(.white, lineWidth: 11)
                 MapPolyline(coordinates: leg.coordinates.map(\.clLocation)).stroke(WK.C.violet, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
             }
+            RouteMapGuides(plan: plan, viewport: viewport)
             ForEach(Array(plan.pois.enumerated()), id: \.element.id) { index, poi in
                 Annotation(poi.name, coordinate: poi.coordinate.clLocation) {
                     Text("\(index + 1)").wkFont(.captionS, color: .white).frame(width: 32, height: 32).background(WK.C.violet, in: Circle()).overlay(Circle().strokeBorder(.white, lineWidth: 3))
                 }.annotationTitles(.hidden)
             }
         }.mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewport.width = $0 }
+            .onMapCameraChange { viewport.update($0) }
             .onChange(of: plan.id) { _, _ in position = .automatic }.environment(\.colorScheme, .light)
     }
 }

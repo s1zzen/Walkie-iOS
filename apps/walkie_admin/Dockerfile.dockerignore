@@ -1,0 +1,9 @@
+**
+!apps/
+!apps/walkie_admin/
+!apps/walkie_admin/*.py
+!apps/walkie_admin/*.html
+!apps/walkie_admin/*.css
+!apps/walkie_admin/*.js
+!apps/walkie_admin/*_template.csv
+apps/walkie_admin/test_*.py

@@ -1,0 +1,34 @@
+# Бизнес-отказы на корректных по схеме запросах, задокументированные в контракте: 410 – код, регистрация
+# или ссылка истекли; 409 – конфликт состояния. Остальные 4xx на валидных данных – ошибка.
+[checks.positive_data_acceptance]
+expected-statuses = ["2xx", "401", "403", "404", "409", "410", "429"]
+
+# Проверка кода: неверный код на существующую выдачу – бизнес-ответ 422 code_invalid с attempts_left.
+[[operations]]
+include-operation-id = ["verifyEmailCode", "verifyLinkEmailCode"]
+
+[operations.checks.positive_data_acceptance]
+expected-statuses = ["2xx", "401", "403", "404", "409", "410", "422", "429"]
+
+# Ответ на вопрос: варианты и пределы зависят от определения вопроса, в схеме их нет – 422 answer_invalid;
+# у группы еще not_a_friend и group_too_large – по связям и протоколу.
+[[operations]]
+include-operation-id = ["putProfileAnswer", "putContextAnswer", "createGroup", "joinGroup"]
+
+[operations.checks.positive_data_acceptance]
+expected-statuses = ["2xx", "401", "403", "404", "409", "410", "422", "429"]
+
+# Курсор непрозрачный: строка не из next_cursor – 422 validation_error.
+[[operations]]
+include-operation-id = ["listRoutes", "listNotifications", "getFriendProfile"]
+
+[operations.checks.positive_data_acceptance]
+expected-statuses = ["2xx", "401", "403", "404", "409", "410", "422", "429"]
+
+# Номер варианта есть в схеме до 5, а вариантов может быть меньше – 422 variant_not_found; неделя по шаблону
+# схемы может не существовать (2026-W99) или быть закрытой – 422 validation_error / week_closed.
+[[operations]]
+include-operation-id = ["voteGroupVariant", "getLeaderboard", "putDailySteps"]
+
+[operations.checks.positive_data_acceptance]
+expected-statuses = ["2xx", "401", "403", "404", "409", "410", "422", "429"]

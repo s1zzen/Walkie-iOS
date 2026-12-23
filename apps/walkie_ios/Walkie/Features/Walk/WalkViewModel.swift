@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import MapKit
 import WalkieCore
 
 @MainActor
@@ -102,12 +103,55 @@ final class WalkViewModel: ObservableObject {
 
     func distanceToNext(in plan: RoutePlan) -> String {
         guard let next = nextPlace(in: plan), let sample = coordinator.latestObservation,
-              Date().timeIntervalSince(sample.observedAt) <= 10,
-              sample.accuracy <= 35 else { return "—" }
-        let distance = ResearchDistance.between(sample.coordinate, next.coordinate)
-        return distance >= 1_000 ? String(format: "%.1f км", distance / 1_000) : "\(Int(distance.rounded())) м"
+              sample.coordinate.isValid, (-1...10).contains(Date().timeIntervalSince(sample.observedAt)),
+              (0...35).contains(sample.accuracy) else { return "—" }
+        if plan.isDemo {
+            return WalkingDistanceLabel.text(meters: ResearchDistance.between(sample.coordinate, next.coordinate))
+        }
+        guard let index = plan.pois.firstIndex(where: { $0.id == next.id }),
+              plan.legs.indices.contains(index),
+              let remaining = plan.legs[index].remainingWalkingMeters(from: sample.coordinate,
+                                                                     tolerance: max(10, sample.accuracy))
+        else { return "—" }
+        return WalkingDistanceLabel.text(meters: remaining)
     }
 
     /// Явная заглушка: без запросов, замены плана и имитации результата маршрутизации.
     func requestReturnToPreviousRoute() { reaction("return"); showsReturnStub = true }
+}
+
+extension RouteLeg {
+    /// Project onto the current walking leg only. A nearby return leg must not
+    /// shorten the approach. Never use a straight line when the fix is off route.
+    func remainingWalkingMeters(from position: Coordinate, tolerance: Double) -> Double? {
+        guard position.isValid, tolerance.isFinite, tolerance >= 0, coordinates.count >= 2 else { return nil }
+        let fix = MKMapPoint(position.clLocation)
+        var nearest = Double.infinity, remaining = 0.0, tail = 0.0
+        for (a, b) in zip(coordinates, coordinates.dropFirst()).reversed() {
+            let start = MKMapPoint(a.clLocation), end = MKMapPoint(b.clLocation)
+            let dx = end.x - start.x, dy = end.y - start.y
+            let squared = dx * dx + dy * dy
+            guard squared > 0 else { continue }
+            let fraction = min(1, max(0, ((fix.x - start.x) * dx + (fix.y - start.y) * dy) / squared))
+            let projected = MKMapPoint(x: start.x + fraction * dx, y: start.y + fraction * dy)
+            let offset = fix.distance(to: projected)
+            let length = start.distance(to: end)
+            if offset <= nearest {
+                nearest = offset
+                remaining = tail + (1 - fraction) * length
+            }
+            tail += length
+        }
+        // Two stops may snap to the very same point on the footpath.
+        if tail == 0, let point = coordinates.first {
+            return fix.distance(to: MKMapPoint(point.clLocation)) <= tolerance ? 0 : nil
+        }
+        guard nearest <= tolerance else { return nil }
+        // Align with the server's pedestrian distance. Older route versions
+        // used a straight-line estimate, which can disagree with the geometry.
+        if let distanceMeters, distanceMeters >= 0, abs(Double(distanceMeters) - tail) <= max(1, tail * 0.02) {
+            return Double(distanceMeters) * (remaining / tail)
+        }
+        return remaining
+    }
 }

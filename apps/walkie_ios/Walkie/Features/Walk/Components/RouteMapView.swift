@@ -8,6 +8,7 @@ struct RouteMapView: View {
     var visitedPOIIDs: Set<String> = []
     var selectedPOIID: String? = nil
     @State private var position: MapCameraPosition = .automatic
+    @State private var viewport = RouteViewport()
     private let accent = WK.C.violet
 
     var body: some View {
@@ -18,6 +19,7 @@ struct RouteMapView: View {
                 MapPolyline(coordinates: leg.coordinates.map(\.clCoordinate))
                     .stroke(accent, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
             }
+            RouteMapGuides(plan: plan, viewport: viewport)
             ForEach(Array(plan.pois.enumerated()), id: \.element.id) { index, poi in
                 Annotation(poi.name, coordinate: poi.coordinate.clCoordinate, anchor: .center) {
                     ZStack {
@@ -53,6 +55,8 @@ struct RouteMapView: View {
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
         .mapControls { MapCompass(); MapScaleView() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewport.width = $0 }
+        .onMapCameraChange { viewport.update($0) }
         .environment(\.colorScheme, .light)
         .onAppear { frameRoute() }
         .onChange(of: plan) { _, _ in frameRoute() }

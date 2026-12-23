@@ -149,7 +149,11 @@ final class WalkSessionCoordinator: ObservableObject {
             studyStart = ProcessInfo.processInfo.systemUptime
             study = PairedResearchDetector(route: route)
             guidanceState = .uncertain
-            researchActive = researchEnabled
+            #if DEBUG
+            researchActive = researchEnabled && !route.id.hasPrefix("qa-")
+            #else
+            researchActive = false
+            #endif
             if researchActive, let record {
                 try await store.beginResearch(ResearchManifest(sessionID: record.id, configuration: .init(),
                     startedAt: record.startedAt, monotonicStart: studyStart,

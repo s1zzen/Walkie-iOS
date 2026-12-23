@@ -1,0 +1,4978 @@
+openapi: 3.1.0
+info:
+  title: Walkie API
+  version: 0.2.0
+  description: |
+    Контракт Walkie между iOS-приложением и бэкендом для всего MVP: вход, профиль и анкета,
+    построение маршрута, прогулка, история, ссылки на маршрут, друзья, рейтинг, совместные маршруты,
+    уведомления, экран Pro, телеметрия. Покрывает UC-01–UC-41 из документа "Walkie_юскейсы MVP_iOS_НИР 3",
+    версия 4, и экраны S-01–S-46 из пакета walkie-handoff. Тексты анкет – walkie-handoff/specs/questionnaires.md
+    (анкеты версии 2.0). Архитектура: local/architecture/2026-09-26-walkie-core-design.md.
+
+    Соглашения:
+
+    - координаты – объект LatLon в WGS84;
+    - расстояния в метрах, длительности в секундах, целые числа;
+    - время – ISO 8601 в UTC; неделя рейтинга – по московскому времени;
+    - идентификаторы новых сущностей и действий генерирует клиент (UUID v4). Повтор запроса с тем же
+      идентификатором возвращает уже созданный результат и не создает дубль (правило "Техника и данные" 2);
+    - ошибки – application/problem+json, машинный код ошибки в поле code;
+    - число мест k клиенту не передается никогда: ни в ответах, ни в событиях. Клиент видит только
+      фактическое число мест places_count (правило "Эксперимент" 3);
+    - ветка сбора контекста C передается клиенту в GET /v1/me (context_branch), потому что от нее зависят
+      экраны S-16 и S-46. Других различий между ветками в API нет;
+    - вопросы анкет в API называются P1–P13 (анкета профиля) и K1–K5 (контекст прогулки);
+    - публичные ручки /v1/public/* работают без токена и никогда не отдают старт, финиш и трек.
+servers:
+  - url: https://example.com/api
+    description: Прод (подставить свой домен). Универсальные ссылки и AASA – в корне, без /api.
+  - url: http://localhost:8000
+    description: Локальная разработка в docker compose.
+security:
+  - bearerAuth: []
+tags:
+  - name: auth
+    description: Вход через Apple и по почте, регистрация с согласием, сессии (UC-02–UC-04).
+  - name: me
+    description: Учетная запись, имя, настройки, способы входа, Pro, устройства, восстановление сценария (UC-04, UC-07, UC-08, UC-37, UC-38, UC-40).
+  - name: profile
+    description: Анкета профиля и ее версии (UC-05, UC-07).
+  - name: routes
+    description: Черновик маршрута, контекст прогулки, генерация, другой вариант, корректировка, история (UC-09–UC-15, UC-21).
+  - name: walks
+    description: Прогулка, посещения, перестроение в пути, завершение и оценка (UC-16–UC-20, UC-34).
+  - name: sharing
+    description: Ссылка на маршрут (UC-41).
+  - name: friends
+    description: Ссылка-приглашение, заявки, друзья (UC-22–UC-25).
+  - name: leaderboard
+    description: Шаги и недельный рейтинг друзей (UC-26, UC-27).
+  - name: groups
+    description: Совместные маршруты (UC-28–UC-35).
+  - name: notifications
+    description: Лента уведомлений и push-токены (UC-36).
+  - name: public
+    description: Данные для веб-страницы и карточки по ссылке без авторизации (S-44, UC-23, UC-41).
+  - name: geo
+    description: Поиск адреса и погода (UC-09, S-12).
+  - name: config
+    description: Параметры протокола и флаги, нужные клиенту.
+  - name: telemetry
+    description: Прием клиентских событий (UC-39).
+
+paths:
+  /v1/auth/apple:
+    post:
+      tags: [auth]
+      operationId: signInWithApple
+      summary: Вход через Apple
+      security: []
+      description: >-
+        Проверяет identity token Sign in with Apple и ищет учетную запись: сначала по идентификатору
+        Apple, затем по подтвержденному адресу почты из токена (UC-02, шаг 2). Найдена – возвращает сессию
+        (ходы 2а и 2б, при 2б Apple ID привязывается к найденной записи). Не найдена – открывает сессию
+        регистрации, учетная запись создается только после согласия (UC-02, шаг 3; UC-04).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppleSignInRequest'
+      responses:
+        '200':
+          description: Выполнен вход или открыта регистрация.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '401':
+          $ref: '#/components/responses/Problem'
+          description: apple_token_invalid – токен Apple не прошел проверку.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/auth/email/codes:
+    post:
+      tags: [auth]
+      operationId: requestEmailCode
+      summary: Отправить код на почту
+      security: []
+      description: >-
+        Генерирует код из шести цифр со сроком жизни 10 минут, привязывает его к адресу и к device_id и
+        отправляет письмо (UC-03, шаги 3–4). Ответ одинаков для нового и существующего адреса (UC-03,
+        примечание). Повторная отправка (ход 5а) – тот же вызов после resend_available_at. Лимиты: 3
+        запроса на адрес за 15 минут и предел на устройство (шаг 3), превышение пишется в телеметрию как
+        возможный перебор.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailCodeRequest'
+      responses:
+        '202':
+          description: Код отправлен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailCodeSent'
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: email_invalid – неверный формат адреса; validation_error – тело не по схеме.
+        '429':
+          $ref: '#/components/responses/Problem'
+          description: code_rate_limited – превышен лимит, в retry_after_s через сколько можно повторить (ход 3а).
+        '503':
+          $ref: '#/components/responses/Problem'
+          description: email_unavailable – почтовый провайдер недоступен, клиент предлагает войти через Apple (ход 4а).
+
+  /v1/auth/email/verify:
+    post:
+      tags: [auth]
+      operationId: verifyEmailCode
+      summary: Проверить код из письма
+      security: []
+      description: >-
+        Проверяет код в той же сессии устройства, где он запрошен (UC-03, шаги 6–7). Не больше пяти
+        попыток, после пятой код аннулируется (ход 6а). Найдена запись – вход (ход 7а), нет – сессия
+        регистрации со способом входа "Почта".
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailCodeVerifyRequest'
+      responses:
+        '200':
+          description: Выполнен вход или открыта регистрация.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '410':
+          $ref: '#/components/responses/Problem'
+          description: code_expired – срок кода истек или код аннулирован после пятой попытки, нужен новый.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: code_invalid – неверный код, в attempts_left остаток попыток; validation_error – тело не по схеме.
+
+  /v1/auth/registrations:
+    post:
+      tags: [auth]
+      operationId: completeRegistration
+      summary: Принять согласие и создать учетную запись
+      security: []
+      description: >-
+        "Принимаю" на S-05 (UC-04, шаги 2–4). Создает учетную запись, сохраняет способ входа, согласие с
+        временем и версией текста, назначает ветку сбора контекста C (хеш от user_id, один раз) и
+        сохраняет канал привлечения. Возвращает сессию. Имя задается следующим шагом через PATCH /v1/me.
+        Повтор с тем же registration_token возвращает ту же запись.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+      responses:
+        '201':
+          description: Учетная запись создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '200':
+          description: Повтор с тем же registration_token; возвращена сессия той же записи.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '410':
+          $ref: '#/components/responses/Problem'
+          description: registration_expired – сессия регистрации истекла или отменена, вход начинается заново.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/auth/registrations/decline:
+    post:
+      tags: [auth]
+      operationId: declineRegistration
+      summary: Отказаться от согласия
+      security: []
+      description: >-
+        "Отказаться" на S-05 (UC-04, ход 2а). Учетная запись не создается, данные сессии регистрации
+        удаляются. Повторный вызов ничего не меняет.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationDeclineRequest'
+      responses:
+        '204':
+          description: Сессия регистрации удалена.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshSession
+      summary: Обновить токены сессии
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Новая пара токенов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Problem'
+          description: session_revoked – refresh token недействителен, сессия отозвана или учетная запись удалена.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Выйти
+      description: >-
+        Завершает текущую сессию и отвязывает push-токен устройства (UC-38, ход 1а). Данные на сервере
+        сохраняются.
+      responses:
+        '204':
+          description: Сессия завершена.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Текущий пользователь
+      description: >-
+        Имя, ветка сбора контекста C, этап онбординга, статистика для S-38, статус Pro и признак показа
+        шторки второго способа входа (UC-08, ход 1а). После входа клиент по onboarding решает, куда
+        вести: имя (S-06), анкета (S-08) или вкладка "Маршрут".
+      responses:
+        '200':
+          description: Пользователь.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [me]
+      operationId: updateMe
+      summary: Изменить имя
+      description: >-
+        Имя для отображения (UC-04, шаги 5–6; UC-07, ход 2а): от 1 до 30 символов после обрезки пробелов.
+        Новое имя сразу видно друзьям.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MePatch'
+      responses:
+        '200':
+          description: Имя сохранено.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: name_invalid – имя пустое или длиннее 30 символов (UC-04, ход 5а).
+    delete:
+      tags: [me]
+      operationId: deleteMe
+      summary: Удалить учетную запись
+      description: >-
+        UC-38: удаляет профиль, маршруты, друзей и значения рейтинга, исключает из незавершенных групп,
+        отзывает все сессии и способы входа, освобождает адрес почты. События телеметрии обезличиваются.
+        Необратимо.
+      responses:
+        '204':
+          description: Учетная запись удалена.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/me/settings:
+    get:
+      tags: [me]
+      operationId: getSettings
+      summary: Приватность и уведомления
+      description: Настройки S-40 (UC-07, шаги 5–6; UC-26).
+      responses:
+        '200':
+          description: Настройки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [me]
+      operationId: updateSettings
+      summary: Изменить настройки
+      description: >-
+        Не переданные поля не меняются. leaderboard_enabled=true – это "Участвовать" на S-31: сервер
+        сохраняет согласие на участие с временем и учитывает пользователя с текущей недели (UC-26, шаг 4).
+        false – пользователь сразу исчезает из рейтингов друзей (UC-26, ход 5а).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsPatch'
+      responses:
+        '200':
+          description: Настройки сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/me/auth-methods:
+    get:
+      tags: [me]
+      operationId: getAuthMethods
+      summary: Способы входа
+      description: Подключенные способы входа для S-41 (UC-08, шаг 2).
+      responses:
+        '200':
+          description: Способы входа.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthMethods'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/me/auth-methods/apple:
+    post:
+      tags: [me]
+      operationId: linkApple
+      summary: Добавить вход с Apple
+      description: UC-08, шаги 3–5. Apple ID не должен быть привязан к другой записи.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppleSignInRequest'
+      responses:
+        '200':
+          description: Apple ID привязан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthMethods'
+        '401':
+          $ref: '#/components/responses/Problem'
+          description: unauthorized или apple_token_invalid.
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            auth_method_taken – Apple ID привязан к другой записи, объединения в MVP нет (UC-08, ход 5а).
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/me/auth-methods/email/codes:
+    post:
+      tags: [me]
+      operationId: requestLinkEmailCode
+      summary: Код для добавления или смены почты
+      description: >-
+        Отправляет код на адрес, который пользователь добавляет или на который меняет текущий (UC-08,
+        шаг 4 и ход 3а). Лимиты и ответы как у POST /v1/auth/email/codes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailCodeRequest'
+      responses:
+        '202':
+          description: Код отправлен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailCodeSent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: auth_method_taken – адрес подтвержден в другой учетной записи (UC-08, ход 5а).
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: email_invalid или validation_error.
+        '429':
+          $ref: '#/components/responses/Problem'
+          description: code_rate_limited, в retry_after_s через сколько можно повторить.
+        '503':
+          $ref: '#/components/responses/Problem'
+          description: email_unavailable – почтовый провайдер недоступен.
+
+  /v1/me/auth-methods/email/verify:
+    post:
+      tags: [me]
+      operationId: verifyLinkEmailCode
+      summary: Подтвердить добавление или смену почты
+      description: >-
+        После подтверждения адрес становится способом входа. При смене старый адрес перестает работать
+        для входа, на него уходит уведомление о смене (UC-08, ход 3а). При входе через Apple со скрытым
+        адресом скрытый адрес остается служебным (ход 3б).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailCodeVerifyRequest'
+      responses:
+        '200':
+          description: Адрес привязан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthMethods'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: auth_method_taken – адрес успели подтвердить в другой записи.
+        '410':
+          $ref: '#/components/responses/Problem'
+          description: code_expired.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: code_invalid, в attempts_left остаток попыток.
+
+  /v1/me/second-method-prompt:
+    post:
+      tags: [me]
+      operationId: markSecondMethodPromptShown
+      summary: Шторка второго способа входа показана
+      description: >-
+        Клиент вызывает после показа шторки "Добавь второй способ входа" (UC-08, ход 1а). После этого
+        Me.second_method_prompt_due всегда false, шторка больше не показывается.
+      responses:
+        '204':
+          description: Отметка сохранена.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/me/pro-intent:
+    post:
+      tags: [me]
+      operationId: registerProIntent
+      summary: Нажато "Оформить" на экране Pro
+      description: >-
+        Сохраняет отметку о намерении купить с временем (UC-40, шаг 4). Оплата не запрашивается и не
+        списывается. Если отметка уже есть, ничего не меняется и возвращается текущий статус, новое
+        намерение не фиксируется (ход 3б). Показ экрана и "Не сейчас" клиент пишет событиями pro_shown и
+        pro_not_now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProIntentRequest'
+      responses:
+        '200':
+          description: Намерение зафиксировано или уже было.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/me/devices/{deviceId}:
+    parameters:
+      - name: deviceId
+        in: path
+        required: true
+        description: Идентификатор установки, генерирует клиент один раз.
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [notifications]
+      operationId: registerDevice
+      summary: Сохранить push-токен устройства
+      description: >-
+        Клиент вызывает после разрешения уведомлений (UC-06) и при каждой смене токена APNs. Без токена
+        события доступны только в ленте (UC-06, ход 3г).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistration'
+      responses:
+        '204':
+          description: Токен сохранен.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [notifications]
+      operationId: unregisterDevice
+      summary: Удалить push-токен устройства
+      responses:
+        '204':
+          description: Токен удален.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/me/resume:
+    get:
+      tags: [me]
+      operationId: getResumeState
+      summary: Незавершенный сценарий
+      description: >-
+        При открытии приложения клиент сверяет локальное состояние с сервером (UC-37, шаг 1). Возвращает
+        самый поздний незавершенный сценарий: анкету профиля, черновик маршрута или активную прогулку.
+        "Начать заново" для черновика – POST /v1/routes/{routeId}/abandon и новый черновик, новый запрос
+        получит новое k (шаг 4). "Прервать прогулку" – POST /v1/walks/{walkId}/finish с
+        method=interrupted.
+      responses:
+        '200':
+          description: Состояние; kind=none, если продолжать нечего.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResumeState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/questionnaires/profile:
+    get:
+      tags: [profile]
+      operationId: getProfileQuestionnaire
+      summary: Определение анкеты профиля
+      description: >-
+        Определение анкеты профиля P1–P13 версии 2.0: экран-обоснование S-08, тексты вопросов, варианты,
+        тип выбора, пределы, обязательность. Клиент рендерит S-09 по этому определению, порядок экранов
+        совпадает с порядком в массиве questions. Состав зафиксирован до старта сбора данных
+        (правило "Эксперимент" 8).
+      responses:
+        '200':
+          description: Определение анкеты профиля.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuestionnaireDefinition'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/profile:
+    get:
+      tags: [profile]
+      operationId: getProfile
+      summary: Состояние анкеты профиля
+      description: >-
+        Сохраненные ответы и пропуски, первый вопрос без ответа, номер последней подтвержденной версии и
+        признак неподтвержденных правок. По next_question_id клиент продолжает анкету с того же вопроса
+        (UC-05, ход 3в). S-39 показывает текущие ответы отсюда же (UC-07, шаг 3).
+      responses:
+        '200':
+          description: Состояние анкеты профиля.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/profile/answers/{questionId}:
+    parameters:
+      - $ref: '#/components/parameters/ProfileQuestionId'
+    put:
+      tags: [profile]
+      operationId: putProfileAnswer
+      summary: Сохранить ответ на вопрос анкеты профиля
+      description: >-
+        Сохраняет ответ или пропуск сразу (UC-05, шаг 4). Повторный вызов заменяет ответ. Сервер проверяет
+        варианты и пределы выбора; P2 пропустить нельзя, в нем от 3 до 5 вариантов (ход 3б); в P13 вариант
+        "Ничего из этого" нельзя совмещать с другими. Пропуск сохраняется как "нет данных" (ход 3а). Правка
+        после подтверждения не меняет действующую версию профиля, пока клиент не вызовет
+        POST /v1/profile/versions (UC-07, шаг 4). Значение ответа сервер сам пишет в телеметрию.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerInput'
+      responses:
+        '200':
+          description: Ответ сохранен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredAnswer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: question_not_found – такого вопроса нет в анкете профиля.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            answer_invalid – вариант не из списка, число вариантов вне пределов, недопустимое сочетание,
+            тип ответа не подходит или пропуск P2; validation_error – тело не по схеме.
+
+  /v1/profile/summary:
+    get:
+      tags: [profile]
+      operationId: getProfileSummary
+      summary: Экран "Как мы тебя поняли"
+      description: >-
+        Три фразы S-10 из текущих ответов и для каждой список вопросов, от которых она зависит (UC-05,
+        шаг 6). По "Поправить" клиент открывает эти вопросы, сохраняет ответы и запрашивает сводку заново
+        (ход 7а). Доступно, когда на каждый вопрос есть ответ или пропуск.
+      responses:
+        '200':
+          description: Фразы сводки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: profile_incomplete – есть вопросы без ответа и без пропуска.
+
+  /v1/profile/versions:
+    post:
+      tags: [profile]
+      operationId: createProfileVersion
+      summary: Подтвердить анкету профиля
+      description: >-
+        "Всё верно" на S-10 или сохранение правки в S-39: фиксирует текущие ответы как новую версию и
+        рассчитывает вектор предпочтений (UC-05, шаг 8; UC-07, шаг 4). Если ответы не менялись, новая
+        версия не создается и возвращается текущая. Повтор с тем же request_id возвращает ту же версию.
+        Генерация берет последнюю подтвержденную версию и пишет ее номер в версию маршрута.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestIdBody'
+      responses:
+        '201':
+          description: Создана новая версия профиля.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileVersion'
+        '200':
+          description: Ответы не менялись или запрос повторен; возвращена существующая версия.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileVersion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: profile_incomplete – есть вопросы без ответа и без пропуска или не отвечен P2.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/routes:
+    post:
+      tags: [routes]
+      operationId: createRoute
+      summary: Создать черновик маршрута
+      description: >-
+        "Поехали" на S-12 (UC-09, шаги 1–2) или "Построить свою прогулку" на маршруте по ссылке (UC-41,
+        шаг 6). Идентификатор генерирует клиент, повтор возвращает существующий черновик. Сервер пишет
+        событие начала сценария. origin=params_change – другие параметры для уже построенного маршрута
+        (UC-14, ход 3а; S-17 "Изменить параметры"): ответы контекста копируются из previous_route_id,
+        это новый запрос со своим k. Требует подтвержденную анкету профиля.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteCreate'
+      responses:
+        '201':
+          description: Черновик создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '200':
+          description: Черновик с этим id уже создан этим пользователем.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            profile_incomplete – анкета профиля не подтверждена; id_conflict – маршрут с таким id создан
+            другим пользователем.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            validation_error – тело не по схеме, для params_change нет previous_route_id или такого
+            маршрута у пользователя нет.
+    get:
+      tags: [routes]
+      operationId: listRoutes
+      summary: Мои маршруты
+      description: >-
+        Список S-25 (UC-21, шаг 1), последние сверху. Брошенные черновики и черновики без версий в список
+        не входят, их возвращает GET /v1/me/resume. Совместные маршруты входят с признаком joint.
+      parameters:
+        - name: filter
+          in: query
+          required: false
+          description: Сегмент S-25 "Все · Пройденные · Построенные".
+          schema:
+            type: string
+            enum: [all, completed, built]
+            default: all
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Страница списка.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/routes/{routeId}:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+    get:
+      tags: [routes]
+      operationId: getRoute
+      summary: Маршрут целиком
+      description: >-
+        Параметры, состояние контекста, последняя версия и итог последней прогулки. Используется, чтобы
+        продолжить сценарий с сохраненного шага (UC-37), заново открыть S-18 и показать S-26 (UC-21,
+        шаг 3). currently_closed_stop_orders – точки, которые сейчас закрыты: S-26 показывает
+        предупреждение перед "Пройти снова" (UC-21, ход 4а).
+      responses:
+        '200':
+          description: Маршрут.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+    patch:
+      tags: [routes]
+      operationId: updateRouteParams
+      summary: Задать параметры прогулки
+      description: >-
+        Старт, финиш или его отсутствие и бюджет по шагам UC-09 (S-13–S-15). Не переданные поля не
+        меняются. Бюджет проверяется по диапазону протокола (ход 6а). Если задан финиш, сервер проверяет,
+        что прямой пеший путь до него укладывается в бюджет (шаг 7, ход 7а). Время старта прогулки –
+        текущее (UC-09, примечание). Параметры меняются, пока у маршрута нет версий.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteParamsPatch'
+      responses:
+        '200':
+          description: Параметры сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: route_not_editable – у маршрута уже есть версии или черновик брошен.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            budget_out_of_range – бюджет вне диапазона; finish_unreachable – прямой путь до финиша не
+            укладывается в бюджет, hints increase_budget и remove_finish; validation_error.
+
+  /v1/routes/{routeId}/abandon:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+    post:
+      tags: [routes]
+      operationId: abandonRoute
+      summary: Бросить черновик
+      description: >-
+        "Начать заново" на S-43 (UC-37, шаг 4). Черновик остается в данных: брошенный запрос засчитывается
+        как запрос без старта на своем уровне k (правило "Эксперимент" 1). Маршрут с версиями бросить
+        нельзя, он остается в "Моих маршрутах" (UC-12, ход 5б). Повторный вызов ничего не меняет.
+      responses:
+        '200':
+          description: Черновик брошен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: route_not_editable – у маршрута уже есть версии.
+
+  /v1/routes/{routeId}/context:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+    get:
+      tags: [routes]
+      operationId: getRouteContext
+      summary: Контекст прогулки черновика
+      description: >-
+        Вопросы контекста для этого черновика по ветке пользователя и сохраненные ответы (UC-10). Во всех
+        ветках первым идет обязательный K1. flow говорит, что дальше: none (C0, генерация сразу после K1),
+        questions (C1, K2–K5 по шаблону S-09), phrase (C2, S-46). Варианты K4 персональные: четыре самые
+        весомые категории P2 и две случайные с tag=new; набор фиксируется в черновике при первом запросе.
+      responses:
+        '200':
+          description: Контекст и сохраненные ответы.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteContextState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+
+  /v1/routes/{routeId}/context/answers/{questionId}:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+      - $ref: '#/components/parameters/ContextQuestionId'
+    put:
+      tags: [routes]
+      operationId: putContextAnswer
+      summary: Сохранить ответ на вопрос контекста
+      description: >-
+        Ответ или пропуск (UC-10, шаги 2 и 4). K1 пропустить нельзя. K2–K5 принимаются только в ветке C1,
+        пропуск дает автоматически выведенный признак (ход 4а). Повторный вызов заменяет ответ. Менять
+        можно, пока у маршрута нет версий. Значение ответа и источник признака сервер пишет в телеметрию.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerInput'
+      responses:
+        '200':
+          description: Ответ сохранен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteContextState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: route_not_found или question_not_found.
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            route_not_editable – у маршрута есть версии или черновик брошен; question_not_in_flow – вопрос
+            не задается в ветке пользователя.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: answer_invalid – вариант не из списка, пределы, пропуск K1; validation_error.
+
+  /v1/routes/{routeId}/context/phrase:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+    put:
+      tags: [routes]
+      operationId: putContextPhrase
+      summary: Фраза о прогулке (ветка C2)
+      description: >-
+        "Готово" или "Пропустить" на S-46 (UC-10, шаги 4–6, ходы 4б и 5а). Сервер переводит фразу в те же
+        признаки, что K2–K5; неизвлеченные признаки выводятся автоматически. Результат разбора клиенту не
+        возвращается и пользователю не показывается, сервер пишет его в телеметрию
+        (context_phrase_parsed). Разбор синхронный, предел времени задает протокол; при сбое разбора фраза
+        сохраняется, признаки выводятся автоматически. Только ветка C2.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhraseInput'
+      responses:
+        '200':
+          description: Фраза или пропуск сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteContextState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: route_not_editable; question_not_in_flow – пользователь не в ветке C2.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/routes/{routeId}/generations:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+    post:
+      tags: [routes]
+      operationId: startGeneration
+      summary: Построить маршрут, другой вариант или версию по корректировке
+      description: |
+        Запускает построение версии маршрута. Генерация асинхронная: ответ 202 сразу, клиент опрашивает
+        GET .../generations/{requestId} раз в 1–2 с и показывает этапы S-17. Повтор с тем же request_id
+        возвращает ту же генерацию.
+
+        - kind=initial – первая версия (UC-11). Нужны старт, бюджет, подтвержденная анкета профиля и
+          завершенный контекст по ветке пользователя. Перед построением сервер назначает запросу k ∈ {3, 5, 8}
+          хешем от route_id (k_assigned).
+        - kind=alternative – "Другой вариант" (UC-14): следующая версия без мест предыдущей, k прежнее.
+          Сервер пишет непринятие маршрута. После исчерпания предела – alternative_limit_reached.
+        - kind=correction – "Всё верно, перестроить" на S-20 (UC-15, шаг 7): нужен correction_id
+          понятой корректировки. k прежнее, сервер пишет непринятие.
+
+        T_gen клиент считает событиями generation_started и route_received; продуктовый предел p95 T_gen –
+        60 с (UC-11, примечание).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerationRequest'
+      responses:
+        '202':
+          description: Генерация запущена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Generation'
+        '200':
+          description: Повтор с тем же request_id; возвращено текущее состояние генерации.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Generation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            route_params_incomplete – нет старта или бюджета; context_incomplete – контекст не завершен;
+            profile_incomplete; route_already_built – kind=initial, а версия есть; route_not_built –
+            alternative или correction без версий; alternative_limit_reached (UC-14, ход 1а);
+            correction_not_confirmable – корректировка не распознана или от другой версии;
+            walk_started – по маршруту уже начата прогулка, менять его нельзя; generation_in_progress –
+            идет другая генерация этого маршрута; route_not_editable – черновик брошен.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/routes/{routeId}/generations/{requestId}:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      tags: [routes]
+      operationId: getGeneration
+      summary: Состояние генерации
+      description: >-
+        status=succeeded – в version_id готовая версия, ее забирают GET .../versions/{versionId}.
+        status=failed – в problem код альтернативного хода: not_enough_places (UC-11, ход 7б),
+        no_alternative_places (UC-14, ход 3а), route_not_feasible (ход 8а), catalog_unavailable (ход 3а),
+        routing_unavailable, generation_timeout (ход 10а).
+      responses:
+        '200':
+          description: Состояние генерации.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Generation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: route_not_found или generation_not_found.
+
+  /v1/routes/{routeId}/generations/{requestId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [routes]
+      operationId: cancelGeneration
+      summary: Отменить генерацию
+      description: >-
+        "Отменить" на S-17. Генерация останавливается, черновик сохраняется. Для initial повторный запуск –
+        новый request_id в том же черновике, k не меняется: k назначено маршруту как запросу. Отмена готовой
+        или упавшей генерации ничего не меняет.
+      responses:
+        '200':
+          description: Генерация отменена или уже завершена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Generation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: route_not_found или generation_not_found.
+
+  /v1/routes/{routeId}/versions/{versionId}:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+      - name: versionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [routes]
+      operationId: getRouteVersion
+      summary: Версия маршрута
+      description: >-
+        Версия целиком: сводка, точки с данными карточек S-19, пешие отрезки, радиусы посещения.
+        Самодостаточна: перед прогулкой клиент сохраняет ее на устройство (UC-16, шаг 2).
+      responses:
+        '200':
+          description: Версия маршрута.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteVersion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: route_not_found или version_not_found.
+
+  /v1/routes/{routeId}/corrections:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+    post:
+      tags: [routes]
+      operationId: createCorrection
+      summary: Разобрать пожелание к маршруту
+      description: >-
+        Шаги 3–6 UC-15: переводит текст в ограничения (исключить категорию, добавить тип мест, заменить
+        место, короче или длиннее переходы). Ответ – экран "Мы поняли так". Просьба изменить число мест
+        распознается и пишется в телеметрию (places_count_request), но в ответе ее нет и маршрут по ней не
+        перестраивается. status=not_understood – S-20 "пожелание не распознано" (ход 5а). "Уточнить" –
+        новая корректировка с новым id (ход 7а). Сервер пишет корректировку как непринятие маршрута.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectionRequest'
+      responses:
+        '201':
+          description: Пожелание разобрано.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Correction'
+        '200':
+          description: Повтор с тем же id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Correction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: route_not_built – версий нет; walk_started – прогулка уже начата.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/routes/{routeId}/share-links:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+    post:
+      tags: [sharing]
+      operationId: createRouteShareLink
+      summary: Ссылка на маршрут
+      description: >-
+        "Поделиться" на S-18 и S-26 (UC-41, шаги 1–3). Универсальная ссылка с токеном и меткой источника
+        route_share; сервер пишет route_share_created. На один маршрут у отправителя одна ссылка, повторный
+        вызов возвращает ее же.
+      responses:
+        '200':
+          description: Ссылка и готовый текст для системного меню "Поделиться".
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: route_not_built – у маршрута нет версий.
+
+  /v1/shared-routes/{token}:
+    parameters:
+      - $ref: '#/components/parameters/LinkToken'
+    get:
+      tags: [sharing]
+      operationId: openSharedRoute
+      summary: Маршрут по ссылке в приложении
+      description: >-
+        Карточка S-26 "маршрут по ссылке" (UC-41, шаг 4): места на карте и списком, время и длина, без
+        старта, финиша и линии. Сервер пишет share_link_opened с меткой источника. Если ссылку открыл сам
+        отправитель, is_own=true и own_route_id – клиент открывает свой маршрут (ход 4б). Получателю
+        маршрут не выдается как запрос построения: "Построить свою прогулку" создает новый черновик.
+      responses:
+        '200':
+          description: Маршрут по ссылке.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedRoute'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: link_not_found – ссылки нет или маршрут удален вместе с учетной записью.
+
+  /v1/walks:
+    post:
+      tags: [walks]
+      operationId: startWalk
+      summary: Начать прогулку
+      description: >-
+        "Начать прогулку" на S-18, S-26 ("Пройти снова") или S-36 (UC-16, шаг 3; UC-21, ход 4а; UC-34,
+        шаг 1). Маршрут переходит в статус in_progress. Старт засчитывается запросу, если наступил в течение
+        48 часов после первой выдачи (правило "Эксперимент" 5) – это считает сервер, клиенту не
+        возвращается. started_at – время устройства: прогулку можно начать без сети и отправить позже
+        (UC-20), повтор с тем же id ничего не создает. Одновременно у пользователя одна активная прогулка.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalkStart'
+      responses:
+        '201':
+          description: Прогулка начата.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Walk'
+        '200':
+          description: Повтор с тем же id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Walk'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: route_not_found, version_not_found или group_not_found.
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            walk_already_active – есть другая активная прогулка, клиент предлагает продолжить или прервать
+            ее (S-43); route_not_built; group_not_decided – для kind=joint итоговый маршрут группы еще не
+            выбран.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/walks/{walkId}:
+    parameters:
+      - $ref: '#/components/parameters/WalkId'
+    get:
+      tags: [walks]
+      operationId: getWalk
+      summary: Прогулка
+      description: >-
+        Состояние прогулки: текущая версия маршрута, посещенные и пропущенные точки, итог и оценка.
+        Используется для S-43 "Прогулка еще идет" и S-24.
+      responses:
+        '200':
+          description: Прогулка.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Walk'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/WalkNotFound'
+
+  /v1/walks/{walkId}/checkpoints:
+    parameters:
+      - $ref: '#/components/parameters/WalkId'
+    post:
+      tags: [walks]
+      operationId: syncWalkCheckpoints
+      summary: Посещения и пропуски точек
+      description: >-
+        Пачка отметок с устройства: точка посещена по радиусу r и времени t (UC-16, шаги 6–7, ход 6а) или
+        пропущена кнопкой (ход 7а). Посещения фиксирует Модуль прогулки на устройстве, сервер их не
+        пересчитывает. Отметки копятся офлайн и отправляются при появлении сети (UC-20, шаги 4–5).
+        Повторно присланные отметки по id игнорируются. Отметки для закрытой прогулки принимаются, если
+        их время раньше ended_at.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckpointBatch'
+      responses:
+        '200':
+          description: Отметки приняты, возвращено состояние прогулки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Walk'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/WalkNotFound'
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: stop_not_in_version – номера точки нет в версии маршрута; validation_error.
+
+  /v1/walks/{walkId}/track:
+    parameters:
+      - $ref: '#/components/parameters/WalkId'
+    post:
+      tags: [walks]
+      operationId: uploadWalkTrack
+      summary: Сырой трек прогулки
+      description: >-
+        Пачка точек трека с временем, точностью и показаниями шагомера для телеметрии (UC-39, "Прогулка").
+        Трек никогда не отдается другим пользователям (правило "Техника и данные" 5). Пачки можно слать
+        повторно: точки с тем же seq игнорируются.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackBatch'
+      responses:
+        '204':
+          description: Точки приняты.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/WalkNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/walks/{walkId}/return-path:
+    parameters:
+      - $ref: '#/components/parameters/WalkId'
+    post:
+      tags: [walks]
+      operationId: getReturnPath
+      summary: Путь возврата на маршрут
+      description: >-
+        "Вернуть на маршрут" (UC-18, шаг 2): пеший путь от текущего положения до ближайшей непосещенной
+        точки, клиент рисует его поверх основной линии. Версия маршрута не меняется. Без сети клиент
+        показывает направление и расстояние по прямой сам (ход 2а).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalkPosition'
+      responses:
+        '200':
+          description: Путь возврата.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnPath'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/WalkNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: walk_not_active – прогулка закрыта; no_unvisited_stops – непосещенных точек нет.
+        '503':
+          $ref: '#/components/responses/Problem'
+          description: routing_unavailable.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/walks/{walkId}/reroutes:
+    parameters:
+      - $ref: '#/components/parameters/WalkId'
+    post:
+      tags: [walks]
+      operationId: rerouteWalk
+      summary: Перестроить отсюда
+      description: >-
+        UC-18, шаги 3–4: оставшаяся часть маршрута от текущего положения с остатком бюджета. Посещенные
+        точки сохраняются и исключаются из отбора, число оставшихся мест подбирается под остаток бюджета.
+        Создается версия kind=reroute, прогулка продолжается по ней; завершение определяется по составу
+        точек новой версии. Непринятием не считается. Запрос синхронный, повтор с тем же request_id
+        возвращает ту же версию.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RerouteRequest'
+      responses:
+        '201':
+          description: Новая версия маршрута.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteVersion'
+        '200':
+          description: Повтор с тем же request_id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteVersion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/WalkNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: walk_not_active.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            budget_exhausted – остатка бюджета не хватает ни на одно место, клиент предлагает завершить
+            прогулку или вернуться к ближайшей точке (UC-18, ход 3а); route_not_feasible.
+        '503':
+          $ref: '#/components/responses/Problem'
+          description: catalog_unavailable или routing_unavailable.
+        '504':
+          $ref: '#/components/responses/Problem'
+          description: generation_timeout.
+
+  /v1/walks/{walkId}/finish:
+    parameters:
+      - $ref: '#/components/parameters/WalkId'
+    post:
+      tags: [walks]
+      operationId: finishWalk
+      summary: Закончить прогулку
+      description: >-
+        UC-19, шаги 1–3. Признак завершения определяется только способом окончания: all_points и
+        finish_last_point – завершена; interrupted ("Прервать прогулку", UC-16 ход 7б, S-43) и inactivity
+        (пауза дольше τ, ход 1а) – не завершена. Доля посещенных точек по геоданным сохраняется описательно,
+        без геоданных не рассчитывается (ход 2а). Можно отправить без сети позже (UC-20, ход 5а). Повтор
+        возвращает тот же итог. Если сервер уже закрыл прогулку по своему таймауту, итог клиента его
+        заменяет. show_pro_offer=true – это первая прогулка пользователя и экран Pro еще не показывался
+        автоматически: после S-24 клиент открывает S-45.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalkFinish'
+      responses:
+        '200':
+          description: Прогулка закрыта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalkFinishResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/WalkNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/walks/{walkId}/rating:
+    parameters:
+      - $ref: '#/components/parameters/WalkId'
+    put:
+      tags: [walks]
+      operationId: rateWalk
+      summary: Оценка прогулки
+      description: >-
+        "Сохранить" или "Пропустить" на S-24 (UC-19, шаги 4–6). Оценка от 1 до 5 и необязательный
+        комментарий. Пропуск тоже сохраняется: после него напоминание об оценке не приходит. Без оценки и
+        пропуска через интервал протокола приходит одно напоминание (ход 5а). Повторный вызов заменяет
+        оценку.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingInput'
+      responses:
+        '200':
+          description: Оценка сохранена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Walk'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/WalkNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: walk_not_finished – прогулка еще идет.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/friends/invite-link:
+    get:
+      tags: [friends]
+      operationId: getInviteLink
+      summary: Моя ссылка-приглашение
+      description: >-
+        Персональная универсальная ссылка с токеном, сроком действия и меткой источника friend_invite
+        (UC-22, шаг 2; S-28). Если действующей ссылки нет, создается новая.
+      responses:
+        '200':
+          description: Ссылка-приглашение.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/friends/invite-link/reset:
+    post:
+      tags: [friends]
+      operationId: resetInviteLink
+      summary: Сбросить ссылку-приглашение
+      description: Старая ссылка перестает работать, создается новая (UC-22, ход 2а).
+      responses:
+        '200':
+          description: Новая ссылка.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/friends/invites/{token}:
+    parameters:
+      - $ref: '#/components/parameters/LinkToken'
+    get:
+      tags: [friends]
+      operationId: getFriendInvite
+      summary: Заявка по ссылке
+      description: >-
+        Проверка токена при открытии ссылки в приложении (UC-23, шаги 3–4; S-29): действительна, просрочена
+        или сброшена (ход 3а), своя (ход 3б), уже друзья (ход 3в). Сервер пишет share_link_opened.
+      responses:
+        '200':
+          description: Состояние заявки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendInvite'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: link_not_found – такого токена не было.
+
+  /v1/friends/invites/{token}/accept:
+    parameters:
+      - $ref: '#/components/parameters/LinkToken'
+    post:
+      tags: [friends]
+      operationId: acceptFriendInvite
+      summary: Принять заявку
+      description: >-
+        Создает взаимную связь, отправителю уходит push и запись в ленте (UC-23, шаги 5–6). Повтор
+        возвращает ту же связь.
+      responses:
+        '200':
+          description: Связь создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendListItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: link_not_found.
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: invite_own – своя ссылка.
+        '410':
+          $ref: '#/components/responses/Problem'
+          description: invite_expired – ссылка просрочена или сброшена.
+
+  /v1/friends/invites/{token}/decline:
+    parameters:
+      - $ref: '#/components/parameters/LinkToken'
+    post:
+      tags: [friends]
+      operationId: declineFriendInvite
+      summary: Отклонить заявку
+      description: Заявка закрывается, отправитель не уведомляется (UC-23, ход 5а).
+      responses:
+        '204':
+          description: Заявка отклонена.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/friends:
+    get:
+      tags: [friends]
+      operationId: listFriends
+      summary: Список друзей
+      description: S-27 (UC-24, шаг 1), сортировка по последней активности.
+      responses:
+        '200':
+          description: Друзья.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/friends/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [friends]
+      operationId: getFriendProfile
+      summary: Профиль друга
+      description: >-
+        S-30 (UC-24, шаги 3–4): всего пройдено, пройдено за неделю, маршруты друга – только места, без
+        старта, финиша и трека. Если друг выбрал "Только я", routes_hidden=true и список пустой (ход 4а).
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Профиль друга.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: friend_not_found – пользователь не друг.
+    delete:
+      tags: [friends]
+      operationId: removeFriend
+      summary: Удалить из друзей
+      description: >-
+        UC-25: связь удаляется с обеих сторон без уведомления, пользователи исключаются из рейтингов друг
+        друга, незавершенные приглашения в совместный маршрут между ними отменяются. История прошедших
+        совместных маршрутов сохраняется.
+      responses:
+        '204':
+          description: Связь удалена.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: friend_not_found.
+
+  /v1/me/steps:
+    put:
+      tags: [leaderboard]
+      operationId: putDailySteps
+      summary: Суточные шаги
+      description: >-
+        При каждом открытии приложения и завершении прогулки клиент отправляет суточные значения шагов за
+        дни текущей недели из CoreMotion (UC-27, шаг 1); за закрытую неделю – до понедельника 12:00 по
+        Москве (шаг 4). Значение выше порога правдоподобия помечается и не учитывается до проверки (ход 1а).
+        Повторная отправка дня заменяет значение. Только для участников рейтинга.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DailyStepsBatch'
+      responses:
+        '204':
+          description: Значения приняты.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: leaderboard_not_joined – пользователь не участвует в рейтинге.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: week_closed – день вне текущей недели и досинхронизация уже закрыта; validation_error.
+
+  /v1/leaderboard:
+    get:
+      tags: [leaderboard]
+      operationId: getLeaderboard
+      summary: Рейтинг друзей
+      description: >-
+        Таблица S-31 (UC-27, шаг 3): участвующие друзья и сам пользователь, место, значение, период и время
+        обновления. Без участия рейтинг друзей не виден (UC-26, ход 3а). Неделя – с понедельника по
+        воскресенье по Москве; закрытые недели берутся из архива.
+      parameters:
+        - name: metric
+          in: query
+          required: true
+          description: Переключатель "Шаги · Маршруты".
+          schema:
+            type: string
+            enum: [steps, walks]
+        - name: week
+          in: query
+          required: false
+          description: Неделя ISO 8601, например 2026-W42. По умолчанию текущая.
+          schema:
+            type: string
+            pattern: '^\d{4}-W\d{2}$'
+      responses:
+        '200':
+          description: Рейтинг.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Leaderboard'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: leaderboard_not_joined – пользователь не участвует, клиент показывает правила и "Участвовать".
+
+  /v1/groups:
+    post:
+      tags: [groups]
+      operationId: createGroup
+      summary: Создать совместный маршрут
+      description: >-
+        UC-28: инициатор выбрал друзей (S-32), общий старт и бюджет (S-13, S-15), ответил на K2–K5 и выбрал
+        финиш. Сервер создает группу, сохраняет параметры и участие инициатора и рассылает приглашения.
+        Пригласить можно только друзей, предел группы – из конфига (ход 4а). K1 не задается. Совместные
+        маршруты вне выборки эксперимента, их события помечаются joint. Варианты K4 для инициатора – в
+        GET /v1/groups/context-questionnaire.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupCreate'
+      responses:
+        '201':
+          description: Группа создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '200':
+          description: Повтор с тем же id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: profile_incomplete; id_conflict.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: >-
+            group_too_large – больше участников, чем допускает предел; not_a_friend – в списке не друг;
+            budget_out_of_range; answer_invalid; validation_error.
+
+  /v1/groups/context-questionnaire:
+    get:
+      tags: [groups]
+      operationId: getGroupContextQuestionnaire
+      summary: Вопросы K2–K5 для совместного маршрута
+      description: >-
+        Определение K2–K5 для текущего пользователя. В совместном маршруте контекст собирается кнопками у
+        всех участников независимо от ветки C, K1 не задается (UC-28, примечание). Варианты K4 персональные.
+      parameters:
+        - name: group_id
+          in: query
+          required: false
+          description: Группа, для которой нужны вопросы. Без него – для создаваемой группы.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Определение вопросов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuestionnaireDefinition'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+
+  /v1/groups/{groupId}:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    get:
+      tags: [groups]
+      operationId: getGroup
+      summary: Экран группы
+      description: >-
+        S-33 и S-34: инициатор, участники со статусами, старт, бюджет, сроки, мой статус и доступные мне
+        действия (UC-29, UC-30). can_join=false – присоединиться нельзя: группа отменена, набор закрыт или
+        маршрут выбран (UC-29, ход 1а).
+      responses:
+        '200':
+          description: Группа.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+
+  /v1/groups/{groupId}/participation:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    put:
+      tags: [groups]
+      operationId: joinGroup
+      summary: Присоединиться или изменить свою анкету
+      description: >-
+        "Присоединиться" на S-34 с ответами K2–K5 и выбором финиша (UC-29, шаги 3–5) или "Изменить мою
+        анкету" на S-33. Остальные участники видят обновленный статус. После каждого изменения сервер
+        проверяет готовность группы (UC-30, шаг 1).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupParticipation'
+      responses:
+        '200':
+          description: Участие сохранено.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: group_closed – группа отменена, набор закрыт или маршрут выбран.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: answer_invalid; validation_error.
+
+  /v1/groups/{groupId}/decline:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    post:
+      tags: [groups]
+      operationId: declineGroup
+      summary: Отказаться от приглашения
+      description: Отказ фиксируется, инициатор получает уведомление (UC-29, ход 3а).
+      responses:
+        '200':
+          description: Отказ сохранен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: group_closed.
+
+  /v1/groups/{groupId}/leave:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    post:
+      tags: [groups]
+      operationId: leaveGroup
+      summary: Выйти из группы
+      description: >-
+        Участник исключается, остальные уведомляются, готовность пересчитывается. Если заполнивших меньше
+        двух, группа отменяется (UC-35, ход 1а). Инициатор выйти не может, он отменяет группу.
+      responses:
+        '200':
+          description: Участник вышел.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: group_closed; initiator_cannot_leave.
+
+  /v1/groups/{groupId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    post:
+      tags: [groups]
+      operationId: cancelGroup
+      summary: Отменить совместный маршрут
+      description: Только инициатор. Приглашения становятся недействительными, участники уведомляются (UC-35).
+      responses:
+        '200':
+          description: Группа отменена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/Problem'
+          description: not_initiator.
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: group_closed – группа уже завершена или отменена.
+
+  /v1/groups/{groupId}/start:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    post:
+      tags: [groups]
+      operationId: startGroupWithoutOthers
+      summary: Начать без остальных
+      description: >-
+        Только инициатор, при не меньше двух заполнивших анкету (UC-30, шаг 3). Набор закрывается, не
+        успевшие получают уведомление, сервер строит варианты (UC-31). При готовности всей группы варианты
+        строятся сами, без этого вызова.
+      responses:
+        '200':
+          description: Набор закрыт, группа в статусе generating.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/Problem'
+          description: not_initiator.
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: group_not_ready – заполнивших меньше двух; group_closed.
+
+  /v1/groups/{groupId}/variants:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    get:
+      tags: [groups]
+      operationId: getGroupVariants
+      summary: Варианты для голосования
+      description: >-
+        S-35 (UC-32): до пяти вариантов по пять мест, мой голос, сколько участников еще не проголосовало и
+        срок голосования. Промежуточное распределение голосов не возвращается.
+      responses:
+        '200':
+          description: Варианты.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupVariants'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: group_not_voting – варианты еще строятся или голосование закрыто.
+
+  /v1/groups/{groupId}/vote:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    put:
+      tags: [groups]
+      operationId: voteGroupVariant
+      summary: Голосую за этот
+      description: Голос можно изменить до закрытия голосования (UC-32, шаг 4).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoteInput'
+      responses:
+        '200':
+          description: Голос сохранен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupVariants'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: group_not_voting.
+        '422':
+          $ref: '#/components/responses/Problem'
+          description: variant_not_found; validation_error.
+
+  /v1/groups/{groupId}/result:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    get:
+      tags: [groups]
+      operationId: getGroupResult
+      summary: Итоговый совместный маршрут
+      description: >-
+        S-36 (UC-33): победивший вариант, распределение голосов, маршрут для прогулки и для участника со
+        своим финишем точка отделения и путь до финиша. Правило выбора: больше голосов, затем голос
+        инициатора, затем меньшее отклонение от бюджета.
+      responses:
+        '200':
+          description: Итог.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/GroupNotFound'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: group_not_decided – голосование еще идет.
+
+  /v1/notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: Лента уведомлений
+      description: >-
+        S-37 (UC-36), новые сверху. is_actual=false – объект уже неактуален: группа отменена или голосование
+        закрыто, клиент показывает текущее состояние с пояснением (ход 5а).
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Страница ленты.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/notifications/unread-count:
+    get:
+      tags: [notifications]
+      operationId: getUnreadCount
+      summary: Счетчик на колокольчике
+      responses:
+        '200':
+          description: Число непрочитанных.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/notifications/read:
+    post:
+      tags: [notifications]
+      operationId: markNotificationsRead
+      summary: Отметить прочитанными
+      description: Переданные id или все, если ids не передан.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkReadRequest'
+      responses:
+        '200':
+          description: Новый счетчик.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/public/invites/{token}:
+    parameters:
+      - $ref: '#/components/parameters/LinkToken'
+    get:
+      tags: [public]
+      operationId: getPublicInvite
+      summary: Приглашение для веб-страницы
+      security: []
+      description: >-
+        Данные S-44 "Приглашение" для пользователя без приложения (UC-23, ход 1а): имя пригласившего и
+        действует ли ссылка. Сервер пишет share_link_opened с меткой friend_invite. Сама веб-страница и
+        apple-app-site-association отдаются тем же бэкендом по адресу ссылки, в JSON API не входят.
+      responses:
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '200':
+          description: Приглашение.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicInvite'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: link_not_found.
+
+  /v1/public/route-links/{token}:
+    parameters:
+      - $ref: '#/components/parameters/LinkToken'
+    get:
+      tags: [public]
+      operationId: getPublicSharedRoute
+      summary: Маршрут для веб-страницы
+      security: []
+      description: >-
+        Данные S-44 "Маршрут" (UC-41, ход 4а): имя отправителя, время и длина, места маршрута списком. Без
+        старта, финиша, линии и трека. Сервер пишет share_link_opened с меткой route_share.
+      responses:
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '200':
+          description: Маршрут по ссылке.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicSharedRoute'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: link_not_found.
+
+  /v1/geo/suggest:
+    get:
+      tags: [geo]
+      operationId: geoSuggest
+      summary: Подсказки адресов
+      description: >-
+        Подсказки для строки поиска S-13 и S-14 (UC-09, шаг 4). Сервер проксирует запрос в Геосаджест
+        Яндекса, чтобы ключ и квота оставались на бэке. Координаты подсказки – /v1/geo/resolve. Клиент
+        вызывает метод от 3 символов и не чаще раза в 300 мс.
+      parameters:
+        - name: text
+          in: query
+          required: true
+          description: Введенная строка.
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 200
+        - $ref: '#/components/parameters/QueryLat'
+        - $ref: '#/components/parameters/QueryLon'
+      responses:
+        '200':
+          description: Подсказки, до 10 штук.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeoSuggestions'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/GeoUnavailable'
+
+  /v1/geo/resolve:
+    get:
+      tags: [geo]
+      operationId: geoResolve
+      summary: Координаты подсказки
+      description: >-
+        Превращает выбранную подсказку в точку. address_not_found – клиент предлагает уточнить запрос или
+        указать точку на карте (UC-09, ход 4а).
+      parameters:
+        - name: uri
+          in: query
+          required: true
+          description: Поле uri из ответа /v1/geo/suggest.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: Точка по подсказке.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeoResolved'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: address_not_found.
+        '503':
+          $ref: '#/components/responses/GeoUnavailable'
+
+  /v1/geo/reverse:
+    get:
+      tags: [geo]
+      operationId: geoReverse
+      summary: Адрес под пином
+      description: Подпись под пином S-13 после остановки карты. Клиент вызывает не чаще раза в секунду.
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+        - name: lon
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
+      responses:
+        '200':
+          description: Адрес точки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeoResolved'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/Problem'
+          description: address_not_found.
+        '503':
+          $ref: '#/components/responses/GeoUnavailable'
+
+  /v1/weather:
+    get:
+      tags: [geo]
+      operationId: getWeather
+      summary: Погода для вкладки "Маршрут"
+      description: >-
+        Шапка и карточка погоды S-12. Та же погода используется сервером для контекста прогулки, клиент ее
+        в генерацию не передает (UC-10, примечание). Провайдер – открытый вопрос 13 юскейсов.
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+        - name: lon
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
+      responses:
+        '200':
+          description: Погода.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Weather'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Problem'
+          description: weather_unavailable – клиент скрывает карточку погоды.
+
+  /v1/config:
+    get:
+      tags: [config]
+      operationId: getClientConfig
+      summary: Параметры протокола для клиента
+      description: >-
+        Значения, которые клиент применяет сам: диапазон и пресеты бюджета, порог "долгого ожидания" S-17,
+        детектор схода и его параметры (флаг, по умолчанию B1), τ, пределы группы и сроки. Значения
+        фиксируются протоколом 25 октября. Клиент запрашивает конфиг при запуске и кэширует.
+      responses:
+        '200':
+          description: Конфиг.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientConfig'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/events:
+    post:
+      tags: [telemetry]
+      operationId: ingestEvents
+      summary: Отправить пачку клиентских событий
+      description: >-
+        Пачка событий из буфера на устройстве (UC-39, правило "Техника и данные" 1). Идентификатор события
+        генерирует клиент, повторы сервер игнорирует, пачку можно отправить еще раз после обрыва сети.
+        user_id, ветку C, k запроса и время приема дописывает сервер. Метка служебных данных (правило
+        "Эксперимент" 9) ставится сервером по учетной записи. Без токена принимаются только события до
+        входа (onboarding, экран входа) с install_id.
+      security:
+        - bearerAuth: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventBatch'
+      responses:
+        '204':
+          description: События приняты.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: unauthorized – без токена прислано событие не из onboarding и экрана входа или нет install_id.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        access_token из Session. Выдается при входе и регистрации, обновляется через /v1/auth/refresh. Для
+        разработки токен выдает CLI-команда бэкенда.
+
+  parameters:
+    RouteId:
+      name: routeId
+      in: path
+      required: true
+      description: Идентификатор маршрута, сгенерированный клиентом при создании черновика. Он же идентификатор запроса построения.
+      schema:
+        type: string
+        format: uuid
+    RequestId:
+      name: requestId
+      in: path
+      required: true
+      description: request_id генерации.
+      schema:
+        type: string
+        format: uuid
+    WalkId:
+      name: walkId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    GroupId:
+      name: groupId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LinkToken:
+      name: token
+      in: path
+      required: true
+      description: Токен из универсальной ссылки.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 64
+    ProfileQuestionId:
+      name: questionId
+      in: path
+      required: true
+      description: Вопрос анкеты профиля, P1–P13.
+      schema:
+        type: string
+        pattern: '^P([1-9]|1[0-3])$'
+    ContextQuestionId:
+      name: questionId
+      in: path
+      required: true
+      description: Вопрос контекста прогулки, K1–K5.
+      schema:
+        type: string
+        pattern: '^K[1-5]$'
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: next_cursor из предыдущей страницы.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    QueryLat:
+      name: lat
+      in: query
+      required: false
+      description: Широта точки, рядом с которой ранжировать подсказки. Передается вместе с lon.
+      schema:
+        type: number
+        format: double
+        minimum: -90
+        maximum: 90
+    QueryLon:
+      name: lon
+      in: query
+      required: false
+      description: Долгота точки, рядом с которой ранжировать подсказки. Передается вместе с lat.
+      schema:
+        type: number
+        format: double
+        minimum: -180
+        maximum: 180
+
+  responses:
+    Problem:
+      description: Ошибка, код в поле code.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: unauthorized – нет токена или он недействителен.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ValidationError:
+      description: validation_error – тело или параметры не соответствуют схеме.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RouteNotFound:
+      description: route_not_found – маршрута нет или он принадлежит другому пользователю.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    WalkNotFound:
+      description: walk_not_found – прогулки нет или она чужая.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    GroupNotFound:
+      description: group_not_found – группы нет или пользователь в нее не приглашен.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    GeoUnavailable:
+      description: geo_unavailable – Геосаджест или Геокодер недоступны или исчерпана квота.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    LatLon:
+      type: object
+      description: Точка в WGS84.
+      required: [lat, lon]
+      properties:
+        lat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          examples: [55.7652]
+        lon:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          examples: [37.5925]
+
+    InterestId:
+      type: string
+      description: >-
+        Одна из 12 категорий интересов P2. Каждое место каталога относится ровно к одной категории.
+      enum:
+        - architecture_history
+        - museums_exhibitions
+        - contemporary_art
+        - parks_nature
+        - water
+        - viewpoints
+        - coffee_desserts
+        - food_markets
+        - local_shops
+        - quiet_courtyards
+        - photogenic_places
+        - outdoor_sports
+
+    ContextBranch:
+      type: string
+      description: >-
+        Ветка сбора контекста прогулки, назначается пользователю один раз при регистрации (правило
+        "Эксперимент" 10). C0 – только K1, остальное выводится автоматически; C1 – K1 и кнопочные K2–K5;
+        C2 – K1 и фраза S-46.
+      enum: [C0, C1, C2]
+
+    UserCard:
+      type: object
+      description: Пользователь в списках, заявках, рейтинге и группах. Аватар – инициалы на цвете от id.
+      required: [id, display_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+          maxLength: 30
+
+    RequestIdBody:
+      type: object
+      required: [request_id]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: Идентификатор действия от клиента.
+
+    AppleSignInRequest:
+      type: object
+      required: [identity_token, device_id]
+      properties:
+        identity_token:
+          type: string
+          description: identityToken из ASAuthorizationAppleIDCredential.
+        authorization_code:
+          type: string
+        full_name:
+          type: string
+          description: Имя из Apple ID, приходит только при первом входе. Подставляется на S-06.
+        device_id:
+          type: string
+          format: uuid
+          description: Идентификатор установки приложения.
+
+    EmailCodeRequest:
+      type: object
+      required: [email, device_id, request_id]
+      properties:
+        email:
+          type: string
+          format: email
+          pattern: '^(?!.*\.(arpa|invalid|local|localhost|onion|test)$)(?=[^@]{1,64}@)[A-Za-z0-9_%+-]+(\.[A-Za-z0-9_%+-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$'
+          maxLength: 254
+        device_id:
+          type: string
+          format: uuid
+        request_id:
+          type: string
+          format: uuid
+          description: Повтор с ним не отправляет второе письмо.
+
+    EmailCodeSent:
+      type: object
+      required: [expires_at, resend_available_at]
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+          description: Код действует до этого времени, 10 минут.
+        resend_available_at:
+          type: string
+          format: date-time
+          description: Когда станет активна "Отправить код заново".
+
+    EmailCodeVerifyRequest:
+      type: object
+      required: [email, code, device_id]
+      properties:
+        email:
+          type: string
+          format: email
+          pattern: '^(?!.*\.(arpa|invalid|local|localhost|onion|test)$)(?=[^@]{1,64}@)[A-Za-z0-9_%+-]+(\.[A-Za-z0-9_%+-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$'
+        code:
+          type: string
+          pattern: '^\d{6}$'
+        device_id:
+          type: string
+          format: uuid
+
+    AuthResult:
+      type: object
+      description: >-
+        status=signed_in – вход в существующую запись, есть session; status=registration_required – нужна
+        регистрация с согласием, есть registration_token.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [signed_in, registration_required]
+        session:
+          $ref: '#/components/schemas/Session'
+        registration_token:
+          type: string
+          description: Действует ограниченное время, передается в POST /v1/auth/registrations.
+        suggested_name:
+          type: string
+          description: Имя из Apple ID для S-06.
+
+    Session:
+      type: object
+      required: [access_token, refresh_token, expires_at, user_id]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+          description: Срок access_token.
+        user_id:
+          type: string
+          format: uuid
+
+    AcquisitionSource:
+      type: string
+      description: >-
+        Канал привлечения (правило "Эксперимент" 13): friend_invite и route_share – по сохраненной на
+        устройстве ссылке; testflight – публичная ссылка TestFlight канала набора; unknown – ничего из этого.
+      enum: [friend_invite, route_share, testflight, unknown]
+
+    Acquisition:
+      type: object
+      required: [source]
+      properties:
+        source:
+          $ref: '#/components/schemas/AcquisitionSource'
+        link_token:
+          type: string
+          description: Токен ссылки для friend_invite и route_share.
+        channel:
+          type: string
+          description: Канал набора для testflight.
+          examples: [tg_moscow_walks]
+
+    RegistrationRequest:
+      type: object
+      required: [registration_token, consent_version, acquisition]
+      properties:
+        registration_token:
+          type: string
+        consent_version:
+          type: string
+          description: Версия текста согласия, которую видел пользователь.
+          examples: ['1.0']
+        acquisition:
+          $ref: '#/components/schemas/Acquisition'
+
+    RegistrationDeclineRequest:
+      type: object
+      required: [registration_token]
+      properties:
+        registration_token:
+          type: string
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+
+    Onboarding:
+      type: object
+      description: Что еще не пройдено после входа.
+      required: [name_set, profile_confirmed]
+      properties:
+        name_set:
+          type: boolean
+          description: false – показать S-06.
+        profile_confirmed:
+          type: boolean
+          description: false – анкета профиля не подтверждена, показать S-08 или продолжить анкету.
+
+    MeStats:
+      type: object
+      description: Плитки S-38.
+      required: [walks_completed, distance_total_m, steps_week]
+      properties:
+        walks_completed:
+          type: integer
+          minimum: 0
+        distance_total_m:
+          type: integer
+          minimum: 0
+        steps_week:
+          type: integer
+          minimum: 0
+        rating_avg:
+          type: number
+          format: double
+          minimum: 1
+          maximum: 5
+          description: Нет, пока нет ни одной оценки.
+
+    ProStatus:
+      type: object
+      description: Статус экрана Pro (UC-40).
+      required: [in_early_access]
+      properties:
+        in_early_access:
+          type: boolean
+          description: Пользователь уже нажимал "Оформить". S-45 показывает состояние "Уже в списке".
+        intent_at:
+          type: string
+          format: date-time
+
+    Me:
+      type: object
+      required: [id, context_branch, onboarding, stats, pro, second_method_prompt_due, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+          maxLength: 30
+          description: Нет, пока имя не задано на S-06.
+        context_branch:
+          $ref: '#/components/schemas/ContextBranch'
+        onboarding:
+          $ref: '#/components/schemas/Onboarding'
+        stats:
+          $ref: '#/components/schemas/MeStats'
+        pro:
+          $ref: '#/components/schemas/ProStatus'
+        second_method_prompt_due:
+          type: boolean
+          description: >-
+            Показать шторку второго способа входа: у пользователя один способ, завершено не меньше трех
+            прогулок, шторка еще не показывалась (UC-08, ход 1а).
+        created_at:
+          type: string
+          format: date-time
+
+    MePatch:
+      type: object
+      required: [display_name]
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 30
+
+    RoutesVisibility:
+      type: string
+      description: Кто видит мои маршруты (UC-07, шаг 5).
+      enum: [friends, only_me]
+
+    NotificationSettings:
+      type: object
+      description: Категории уведомлений (UC-07, шаг 6). По умолчанию все включены.
+      required: [invites, joint_routes, rating_reminder, weekly_results]
+      properties:
+        invites:
+          type: boolean
+        joint_routes:
+          type: boolean
+        rating_reminder:
+          type: boolean
+        weekly_results:
+          type: boolean
+
+    Settings:
+      type: object
+      required: [routes_visibility, leaderboard_enabled, notifications]
+      properties:
+        routes_visibility:
+          $ref: '#/components/schemas/RoutesVisibility'
+        leaderboard_enabled:
+          type: boolean
+          description: Участие в рейтинге друзей, по умолчанию false.
+        leaderboard_joined_at:
+          type: string
+          format: date-time
+          description: Время согласия на участие.
+        notifications:
+          $ref: '#/components/schemas/NotificationSettings'
+
+    SettingsPatch:
+      type: object
+      minProperties: 1
+      properties:
+        routes_visibility:
+          $ref: '#/components/schemas/RoutesVisibility'
+        leaderboard_enabled:
+          type: boolean
+        notifications:
+          $ref: '#/components/schemas/NotificationSettings'
+
+    AuthMethods:
+      type: object
+      description: Подключенные способы входа (S-41).
+      required: [apple_linked]
+      properties:
+        apple_linked:
+          type: boolean
+        apple_private_relay:
+          type: boolean
+          description: Вход через Apple со скрытым адресом.
+        email:
+          type: string
+          format: email
+          description: Подтвержденный адрес для входа по почте. Нет, если способ не подключен.
+
+    ProIntentRequest:
+      type: object
+      required: [request_id, entry]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        entry:
+          type: string
+          description: Откуда открыт экран Pro (UC-40, шаг 2).
+          enum: [first_walk, profile]
+
+    DeviceRegistration:
+      type: object
+      required: [apns_token, environment]
+      properties:
+        apns_token:
+          type: string
+        environment:
+          type: string
+          enum: [sandbox, production]
+
+    ResumeKind:
+      type: string
+      description: Что продолжать (UC-37).
+      enum: [none, profile_questionnaire, route_draft, active_walk]
+
+    ResumeState:
+      type: object
+      description: >-
+        Незавершенный сценарий для S-43 и баннера S-12. step – где пользователь остановился: params
+        (S-13–S-15), context (S-16 или S-46), generation (S-17), ready (S-18 без старта прогулки не считается
+        незавершенным и сюда не попадает).
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ResumeKind'
+        route_id:
+          type: string
+          format: uuid
+        walk_id:
+          type: string
+          format: uuid
+        step:
+          type: string
+          enum: [params, context, generation]
+        question_id:
+          type: string
+          description: Вопрос, на котором остановились, для анкеты профиля и контекста.
+          examples: [K3]
+        walk_progress:
+          $ref: '#/components/schemas/WalkProgress'
+
+    QuestionnaireKind:
+      type: string
+      description: >-
+        profile – анкета профиля (UC-05); context – контекст прогулки (UC-10); group_context – K2–K5 в
+        совместном маршруте (UC-28, UC-29).
+      enum: [profile, context, group_context]
+
+    QuestionType:
+      type: string
+      description: single – ровно один вариант, переход сразу после тапа; multi – от min_choices до max_choices, кнопка "Далее".
+      enum: [single, multi]
+
+    QuestionnaireIntro:
+      type: object
+      description: Экран-обоснование S-08 или вступление контекста в ветке C1.
+      required: [title, text, estimated_seconds]
+      properties:
+        title:
+          type: string
+        text:
+          type: string
+          examples: ['12 коротких вопросов, около полутора минут. После этого маршрут собирается за минуту вместо часа']
+        estimated_seconds:
+          type: integer
+          minimum: 1
+
+    Option:
+      type: object
+      description: Вариант ответа, карточка без предвыбора.
+      required: [id, title]
+      properties:
+        id:
+          type: string
+          description: Стабильный идентификатор варианта. Для P2 и K4 совпадает с InterestId.
+          examples: [parks_nature]
+        title:
+          type: string
+          examples: ['Парки и природа']
+        tag:
+          type: string
+          description: Метка на карточке. new – случайная категория в K4 с тегом "новое".
+          enum: [new]
+        exclusive:
+          type: boolean
+          description: Вариант нельзя совмещать с другими, например "Ничего из этого" в P13.
+
+    Question:
+      type: object
+      description: Вопрос, один экран S-09.
+      required: [id, type, title, required, options]
+      properties:
+        id:
+          type: string
+          description: P1–P13 или K1–K5.
+          examples: [P2]
+        type:
+          $ref: '#/components/schemas/QuestionType'
+        title:
+          type: string
+          examples: ['Что тебе интересно в городе? Выбери от 3 до 5']
+        hint:
+          type: string
+        tag:
+          type: string
+          description: Тег над вопросом.
+          examples: ['ИНТЕРЕСЫ']
+        required:
+          type: boolean
+          description: Нельзя пропустить. true только у P2 и K1, у остальных мелкая кнопка "Пропустить".
+        min_choices:
+          type: integer
+          minimum: 1
+        max_choices:
+          type: integer
+          minimum: 1
+        options:
+          type: array
+          minItems: 2
+          items:
+            $ref: '#/components/schemas/Option'
+
+    QuestionnaireDefinition:
+      type: object
+      description: Определение анкеты. Порядок вопросов – порядок экранов.
+      required: [kind, version, questions]
+      properties:
+        kind:
+          $ref: '#/components/schemas/QuestionnaireKind'
+        version:
+          type: string
+          description: Версия содержания анкет, сервер пишет ее в каждый ответ.
+          examples: ['2.0']
+        intro:
+          $ref: '#/components/schemas/QuestionnaireIntro'
+        questions:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Question'
+
+    AnswerInput:
+      description: choice – выбранные варианты; skip – пропуск, сохраняется как "нет данных".
+      oneOf:
+        - $ref: '#/components/schemas/ChoiceAnswerInput'
+        - $ref: '#/components/schemas/SkipAnswerInput'
+      discriminator:
+        propertyName: kind
+        mapping:
+          choice: '#/components/schemas/ChoiceAnswerInput'
+          skip: '#/components/schemas/SkipAnswerInput'
+
+    ChoiceAnswerInput:
+      type: object
+      required: [kind, option_ids]
+      properties:
+        kind:
+          type: string
+          enum: [choice]
+        option_ids:
+          type: array
+          minItems: 1
+          maxItems: 12
+          uniqueItems: true
+          items:
+            type: string
+          examples: [[parks_nature, water, viewpoints]]
+
+    SkipAnswerInput:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [skip]
+
+    StoredAnswer:
+      type: object
+      required: [question_id, kind, saved_at]
+      properties:
+        question_id:
+          type: string
+          examples: [P2]
+        kind:
+          type: string
+          enum: [choice, skip]
+        option_ids:
+          type: array
+          description: Есть при kind=choice.
+          items:
+            type: string
+        saved_at:
+          type: string
+          format: date-time
+
+    ProfileState:
+      type: object
+      required: [questionnaire_version, answers, has_unconfirmed_changes]
+      properties:
+        questionnaire_version:
+          type: string
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoredAnswer'
+        next_question_id:
+          type: string
+          description: Первый вопрос без ответа и без пропуска. Нет, если пройдены все.
+          examples: [P5]
+        confirmed_version:
+          type: integer
+          minimum: 1
+          description: Номер последней подтвержденной версии. Нет, пока анкета ни разу не подтверждена.
+        has_unconfirmed_changes:
+          type: boolean
+
+    SummaryPhrase:
+      type: object
+      required: [id, text, question_ids]
+      properties:
+        id:
+          type: string
+          description: Передается в событии profile_summary_edit_started.
+          examples: [interests]
+        text:
+          type: string
+          examples: ['Любишь архитектуру и виды']
+        interest:
+          $ref: '#/components/schemas/InterestId'
+        question_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          examples: [[P1, P2]]
+
+    ProfileSummary:
+      type: object
+      required: [phrases]
+      properties:
+        phrases:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/SummaryPhrase'
+
+    ProfileVersion:
+      type: object
+      required: [number, questionnaire_version, created_at]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        questionnaire_version:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    RouteOrigin:
+      type: string
+      description: >-
+        new_walk – "Поехали" на S-12 или "Построить свою прогулку" по ссылке; restart – "Начать заново" после
+        брошенного черновика (UC-37, шаг 4); params_change – другие параметры для построенного маршрута.
+        Каждый черновик – отдельный запрос построения со своим k.
+      enum: [new_walk, restart, params_change]
+
+    RouteStatus:
+      type: string
+      description: >-
+        draft – параметры и контекст заполняются; built – есть версия, прогулки не было ("Построен");
+        in_progress – идет прогулка; completed – последняя прогулка завершена ("Пройден"); not_completed –
+        последняя прогулка прервана или закрыта по паузе ("Не завершен"); abandoned – черновик брошен.
+      enum: [draft, built, in_progress, completed, not_completed, abandoned]
+
+    RouteCreate:
+      type: object
+      required: [id, origin]
+      properties:
+        id:
+          type: string
+          format: uuid
+        origin:
+          $ref: '#/components/schemas/RouteOrigin'
+        previous_route_id:
+          type: string
+          format: uuid
+          description: >-
+            Обязателен при params_change и restart. При params_change сервер копирует ответы контекста,
+            при restart – только связывает черновики для анализа.
+        share_token:
+          type: string
+          description: Токен ссылки на маршрут, если черновик создан по "Построить свою прогулку".
+
+    StartSource:
+      type: string
+      enum: [current_location, map_pin, address_search]
+
+    StartPoint:
+      type: object
+      required: [location, source]
+      properties:
+        location:
+          $ref: '#/components/schemas/LatLon'
+        source:
+          $ref: '#/components/schemas/StartSource'
+        title:
+          type: string
+          description: Подпись адреса для карточки S-13.
+
+    FinishMode:
+      type: string
+      description: none – без конечной точки, по умолчанию; point – точка на карте.
+      enum: [none, point]
+
+    Finish:
+      type: object
+      description: location обязателен при mode=point.
+      required: [mode]
+      properties:
+        mode:
+          $ref: '#/components/schemas/FinishMode'
+        location:
+          $ref: '#/components/schemas/LatLon'
+
+    RouteParamsPatch:
+      type: object
+      minProperties: 1
+      properties:
+        start:
+          $ref: '#/components/schemas/StartPoint'
+        finish:
+          $ref: '#/components/schemas/Finish'
+        budget_s:
+          type: integer
+          minimum: 1
+          description: >-
+            Бюджет в секундах: пресеты 1, 1,5, 2, 3 часа или свое значение. Диапазон из конфига (сейчас
+            1800–14400), вне диапазона – budget_out_of_range.
+          examples: [5400]
+
+    LastWalk:
+      type: object
+      description: Итог последней прогулки по маршруту для S-25 и S-26.
+      required: [walk_id, status, started_at]
+      properties:
+        walk_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/WalkStatus'
+        started_at:
+          type: string
+          format: date-time
+        stats:
+          $ref: '#/components/schemas/WalkStats'
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+
+    Route:
+      type: object
+      description: Маршрут с параметрами, контекстом и последней версией. Параметры отсутствуют, пока не заданы.
+      required: [id, status, origin, joint, created_at, updated_at, context_complete, alternatives_left]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/RouteStatus'
+        origin:
+          $ref: '#/components/schemas/RouteOrigin'
+        joint:
+          type: boolean
+          description: Итоговый маршрут совместной прогулки.
+        group_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        start:
+          $ref: '#/components/schemas/StartPoint'
+        finish:
+          $ref: '#/components/schemas/Finish'
+        budget_s:
+          type: integer
+          minimum: 1
+        context_complete:
+          type: boolean
+          description: Контекст по ветке пользователя собран, можно запускать генерацию.
+        alternatives_left:
+          type: integer
+          minimum: 0
+          description: Сколько раз еще можно нажать "Другой вариант". При 0 кнопка неактивна (UC-14, ход 1а).
+        latest_version:
+          $ref: '#/components/schemas/RouteVersion'
+        last_walk:
+          $ref: '#/components/schemas/LastWalk'
+        currently_closed_stop_orders:
+          type: array
+          description: Точки последней версии, закрытые сейчас (UC-21, ход 4а).
+          items:
+            type: integer
+            minimum: 1
+
+    RouteListItem:
+      type: object
+      description: Карточка S-25.
+      required: [id, status, joint, created_at, title, summary, preview]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/RouteStatus'
+        joint:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        title:
+          type: string
+        summary:
+          $ref: '#/components/schemas/RouteSummary'
+        preview:
+          type: array
+          description: Места маршрута по порядку для мини-карты.
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/LatLon'
+        visited_share:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Доля посещенных точек последней прогулки, описательно.
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+
+    RouteList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RouteListItem'
+        next_cursor:
+          type: string
+          description: Нет, если страница последняя.
+
+    ContextFlow:
+      type: string
+      description: >-
+        Что идет после K1, вычисляется из ветки пользователя: none – C0, сразу генерация; questions – C1,
+        вступление и K2–K5; phrase – C2, экран S-46.
+      enum: [none, questions, phrase]
+
+    RouteContextState:
+      type: object
+      required: [flow, definition, answers, complete]
+      properties:
+        flow:
+          $ref: '#/components/schemas/ContextFlow'
+        definition:
+          $ref: '#/components/schemas/QuestionnaireDefinition'
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoredAnswer'
+        phrase_submitted:
+          type: boolean
+          description: Для flow=phrase – фраза отправлена или пропущена.
+        next_question_id:
+          type: string
+          description: Первый вопрос без ответа и без пропуска.
+        complete:
+          type: boolean
+          description: Контекст собран, клиент сразу запускает генерацию.
+
+    PhraseInput:
+      description: Фраза о прогулке или пропуск.
+      oneOf:
+        - $ref: '#/components/schemas/PhraseTextInput'
+        - $ref: '#/components/schemas/SkipAnswerInput'
+      discriminator:
+        propertyName: kind
+        mapping:
+          text: '#/components/schemas/PhraseTextInput'
+          skip: '#/components/schemas/SkipAnswerInput'
+
+    PhraseTextInput:
+      type: object
+      required: [kind, text]
+      properties:
+        kind:
+          type: string
+          enum: [text]
+        text:
+          type: string
+          minLength: 1
+          maxLength: 140
+        from_chip:
+          type: boolean
+          description: Текст вставлен чипом-примером.
+
+    GenerationKind:
+      type: string
+      description: initial – первая версия (UC-11); alternative – "Другой вариант" (UC-14); correction – по корректировке (UC-15).
+      enum: [initial, alternative, correction]
+
+    GenerationRequest:
+      type: object
+      required: [request_id, kind]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/GenerationKind'
+        correction_id:
+          type: string
+          format: uuid
+          description: Обязателен при kind=correction.
+
+    GenerationStatus:
+      type: string
+      enum: [queued, running, succeeded, failed, cancelled]
+
+    GenerationStage:
+      type: string
+      description: Этап для чек-листа S-17.
+      enum: [collecting_places, checking_hours, ordering, building_line]
+
+    Generation:
+      type: object
+      required: [request_id, route_id, kind, status, started_at]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        route_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/GenerationKind'
+        status:
+          $ref: '#/components/schemas/GenerationStatus'
+        stage:
+          $ref: '#/components/schemas/GenerationStage'
+        candidates_found:
+          type: integer
+          minimum: 0
+          description: Сколько мест рядом найдено, для строки "найдено N мест". Это не число мест маршрута.
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        version_id:
+          type: string
+          format: uuid
+          description: Есть при status=succeeded.
+        problem:
+          $ref: '#/components/schemas/Problem'
+
+    RouteSummary:
+      type: object
+      description: Сводка "1 ч 28 мин · 4,7 км · 5 мест".
+      required: [distance_m, duration_s, walking_s, places_count]
+      properties:
+        distance_m:
+          type: integer
+          minimum: 0
+        duration_s:
+          type: integer
+          minimum: 0
+          description: Расчетное время, ходьба плюс время посещения.
+        walking_s:
+          type: integer
+          minimum: 0
+        places_count:
+          type: integer
+          minimum: 1
+          maximum: 8
+          description: Фактическое число мест n_actual. Одинаково показывается во всех ветках.
+
+    Place:
+      type: object
+      description: >-
+        Данные места для карточки S-19. Поля без значения в каталоге не передаются. Через 30 дней данные
+        Яндекса в истории обновляются или удаляются (правило "Техника и данные" 6).
+      required: [id, name, interest, categories, location]
+      properties:
+        id:
+          type: string
+          examples: ['yandex:1234567890']
+        name:
+          type: string
+          examples: ['Сад Эрмитаж']
+        interest:
+          $ref: '#/components/schemas/InterestId'
+        categories:
+          type: array
+          items:
+            type: string
+          examples: [['Парк культуры и отдыха']]
+        location:
+          $ref: '#/components/schemas/LatLon'
+        address:
+          type: string
+        hours_text:
+          type: string
+          examples: ['ежедневно, 08:00–00:00']
+        open_now:
+          type: boolean
+        rating:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        photo_url:
+          type: string
+          format: uri
+          description: Нет – карточка показывает иллюстрацию категории (UC-13, ход 2а).
+        description:
+          type: string
+
+    ReasonChip:
+      type: object
+      description: >-
+        Совпадение в блоке "Почему в маршруте": интерес, ответ анкеты профиля или контекста. Строится
+        одной функцией по месту и профилю и не зависит от ветки (UC-13, примечание).
+      required: [text]
+      properties:
+        text:
+          type: string
+          examples: ['Парки и природа']
+        question_id:
+          type: string
+          examples: [P2]
+
+    Stop:
+      type: object
+      description: Точка маршрута в порядке обхода.
+      required: [order, place, arrival_offset_s, visit_s, walk_from_previous_s, visit_radius_m, min_dwell_s, reasons]
+      properties:
+        order:
+          type: integer
+          minimum: 1
+          maximum: 8
+        place:
+          $ref: '#/components/schemas/Place'
+        arrival_offset_s:
+          type: integer
+          minimum: 0
+          description: Расчетное время прихода от начала прогулки.
+        visit_s:
+          type: integer
+          minimum: 0
+        walk_from_previous_s:
+          type: integer
+          minimum: 0
+          description: Пешком от предыдущей точки или от старта.
+        visit_radius_m:
+          type: integer
+          minimum: 1
+          description: Радиус посещения r, единый для всех категорий.
+        min_dwell_s:
+          type: integer
+          minimum: 0
+          description: Минимальное время в радиусе t.
+        reasons:
+          type: array
+          description: Совпадения чипами. Пустой массив – показать reason_fallback.
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/ReasonChip'
+        reason_fallback:
+          type: string
+          description: Нейтральный текст, если совпадений нет (UC-13, ход 3а).
+          examples: ['Удобная остановка между точками']
+
+    Leg:
+      type: object
+      description: Пеший отрезок. from_order=0 – старт; to_order=places_count+1 – конечная точка, есть только при финише.
+      required: [from_order, to_order, distance_m, duration_s, points]
+      properties:
+        from_order:
+          type: integer
+          minimum: 0
+        to_order:
+          type: integer
+          minimum: 1
+        distance_m:
+          type: integer
+          minimum: 0
+        duration_s:
+          type: integer
+          minimum: 0
+        points:
+          type: array
+          minItems: 2
+          items:
+            $ref: '#/components/schemas/LatLon'
+
+    VersionKind:
+      type: string
+      description: initial, alternative, correction – до прогулки; reroute – "Перестроить отсюда" в пути (UC-18); joint – вариант совместного маршрута.
+      enum: [initial, alternative, correction, reroute, joint]
+
+    RouteVersion:
+      type: object
+      description: Версия маршрута, самодостаточна для прогулки без сети. end – конечная точка, без финиша совпадает с последней точкой.
+      required: [id, route_id, number, kind, created_at, title, summary, start, end, stops, legs]
+      properties:
+        id:
+          type: string
+          format: uuid
+        route_id:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          minimum: 1
+        kind:
+          $ref: '#/components/schemas/VersionKind'
+        created_at:
+          type: string
+          format: date-time
+        title:
+          type: string
+          description: Название для истории и голосования, собирает сервер.
+          examples: ['Сады и набережные Хамовников']
+        summary:
+          $ref: '#/components/schemas/RouteSummary'
+        start:
+          $ref: '#/components/schemas/LatLon'
+        end:
+          $ref: '#/components/schemas/LatLon'
+        stops:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/Stop'
+        legs:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items:
+            $ref: '#/components/schemas/Leg'
+        visited_stop_orders:
+          type: array
+          description: Для kind=reroute – точки, посещенные до перестроения, они остаются в версии.
+          items:
+            type: integer
+            minimum: 1
+        yandex_maps_url:
+          type: string
+          format: uri
+          description: Диплинк пешеходного маршрута в Яндекс Картах (UC-12, ход 5а).
+
+    CorrectionRequest:
+      type: object
+      required: [id, version_id, text]
+      properties:
+        id:
+          type: string
+          format: uuid
+        version_id:
+          type: string
+          format: uuid
+          description: Версия, к которой относится пожелание.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 140
+          examples: ['без кафе, больше парков']
+        from_chip:
+          type: boolean
+          description: Текст выбран подсказкой, а не набран.
+
+    CorrectionConstraintKind:
+      type: string
+      enum: [exclude_interest, add_interest, replace_place, shorter_legs, longer_legs]
+
+    CorrectionConstraint:
+      type: object
+      description: Распознанное ограничение для экрана "Мы поняли так".
+      required: [kind, text]
+      properties:
+        kind:
+          $ref: '#/components/schemas/CorrectionConstraintKind'
+        text:
+          type: string
+          examples: ['Без кафе']
+        interest:
+          $ref: '#/components/schemas/InterestId'
+        stop_order:
+          type: integer
+          minimum: 1
+          description: Для replace_place.
+
+    Correction:
+      type: object
+      required: [id, route_id, version_id, status, constraints]
+      properties:
+        id:
+          type: string
+          format: uuid
+        route_id:
+          type: string
+          format: uuid
+        version_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: understood – есть что подтвердить; not_understood – S-20 "пожелание не распознано".
+          enum: [understood, not_understood]
+        constraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/CorrectionConstraint'
+
+    ShareLink:
+      type: object
+      required: [token, url, share_text]
+      properties:
+        token:
+          type: string
+        url:
+          type: string
+          format: uri
+          examples: ['https://walkie.app/r/Xk3p9QmA']
+        share_text:
+          type: string
+
+    PublicPlace:
+      type: object
+      description: Место маршрута без чувствительных данных, для друзей и ссылок.
+      required: [order, name, interest, location]
+      properties:
+        order:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        interest:
+          $ref: '#/components/schemas/InterestId'
+        location:
+          $ref: '#/components/schemas/LatLon'
+
+    PublicSharedRoute:
+      type: object
+      description: Маршрут по ссылке без старта, финиша, линии и трека.
+      required: [sender_name, duration_s, distance_m, places]
+      properties:
+        sender_name:
+          type: string
+        title:
+          type: string
+        duration_s:
+          type: integer
+          minimum: 0
+        distance_m:
+          type: integer
+          minimum: 0
+        places:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PublicPlace'
+        testflight_url:
+          type: string
+          format: uri
+
+    SharedRoute:
+      allOf:
+        - $ref: '#/components/schemas/PublicSharedRoute'
+        - type: object
+          required: [is_own]
+          properties:
+            is_own:
+              type: boolean
+            own_route_id:
+              type: string
+              format: uuid
+              description: Есть при is_own=true.
+
+    PublicInvite:
+      type: object
+      required: [inviter_name, status]
+      properties:
+        inviter_name:
+          type: string
+        status:
+          type: string
+          enum: [active, expired]
+        testflight_url:
+          type: string
+          format: uri
+
+    WalkKind:
+      type: string
+      description: >-
+        regular – первая прогулка по маршруту; repeat – "Пройти снова" (UC-21, ход 4а), в сравнение уровней
+        k не входит; joint – совместная (UC-34), вне выборки.
+      enum: [regular, repeat, joint]
+
+    WalkStatus:
+      type: string
+      description: completed и not_completed – по способу окончания (правило "Эксперимент" 6).
+      enum: [in_progress, completed, not_completed]
+
+    WalkStart:
+      type: object
+      required: [id, route_id, version_id, kind, started_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        route_id:
+          type: string
+          format: uuid
+        version_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/WalkKind'
+        group_id:
+          type: string
+          format: uuid
+          description: Обязателен при kind=joint.
+        started_at:
+          type: string
+          format: date-time
+          description: Время нажатия по часам устройства.
+        motion_permission:
+          type: boolean
+          description: Есть разрешение "Движение и фитнес" (UC-06, ход 3в).
+
+    WalkProgress:
+      type: object
+      required: [visited_orders, skipped_orders, total]
+      properties:
+        visited_orders:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+        skipped_orders:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+        total:
+          type: integer
+          minimum: 1
+          description: Число точек текущей версии.
+
+    WalkStats:
+      type: object
+      description: Итог S-24.
+      required: [duration_s, distance_m]
+      properties:
+        duration_s:
+          type: integer
+          minimum: 0
+        distance_m:
+          type: integer
+          minimum: 0
+        steps:
+          type: integer
+          minimum: 0
+          description: Нет без разрешения "Движение и фитнес".
+        visited_share:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Доля посещенных точек по геоданным, описательно. Нет без геоданных (UC-19, ход 2а).
+
+    FinishMethod:
+      type: string
+      enum: [all_points, finish_last_point, interrupted, inactivity]
+
+    Walk:
+      type: object
+      required: [id, route_id, version_id, kind, status, started_at, progress]
+      properties:
+        id:
+          type: string
+          format: uuid
+        route_id:
+          type: string
+          format: uuid
+        version_id:
+          type: string
+          format: uuid
+          description: Текущая версия, меняется после "Перестроить отсюда".
+        kind:
+          $ref: '#/components/schemas/WalkKind'
+        group_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/WalkStatus'
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        finish_method:
+          $ref: '#/components/schemas/FinishMethod'
+        progress:
+          $ref: '#/components/schemas/WalkProgress'
+        stats:
+          $ref: '#/components/schemas/WalkStats'
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        rating_comment:
+          type: string
+        rating_skipped:
+          type: boolean
+
+    CheckpointKind:
+      type: string
+      enum: [visited, skipped]
+
+    Checkpoint:
+      type: object
+      required: [id, kind, stop_order, version_id, at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/CheckpointKind'
+        stop_order:
+          type: integer
+          minimum: 1
+        version_id:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+          description: Время по часам устройства.
+        accuracy_m:
+          type: number
+          format: double
+          minimum: 0
+          description: Точность геопозиции при посещении.
+        dwell_s:
+          type: integer
+          minimum: 0
+          description: Сколько пользователь пробыл в радиусе.
+
+    CheckpointBatch:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Checkpoint'
+
+    TrackPoint:
+      type: object
+      required: [seq, at, location, accuracy_m]
+      properties:
+        seq:
+          type: integer
+          minimum: 0
+          description: Порядковый номер точки в прогулке.
+        at:
+          type: string
+          format: date-time
+        location:
+          $ref: '#/components/schemas/LatLon'
+        accuracy_m:
+          type: number
+          format: double
+          minimum: 0
+        steps_total:
+          type: integer
+          minimum: 0
+          description: Шаги с начала прогулки по шагомеру.
+
+    TrackBatch:
+      type: object
+      required: [points]
+      properties:
+        points:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/TrackPoint'
+
+    WalkPosition:
+      type: object
+      required: [location, at]
+      properties:
+        location:
+          $ref: '#/components/schemas/LatLon'
+        at:
+          type: string
+          format: date-time
+
+    ReturnPath:
+      type: object
+      required: [to_order, leg]
+      properties:
+        to_order:
+          type: integer
+          minimum: 1
+          description: Ближайшая непосещенная точка.
+        leg:
+          $ref: '#/components/schemas/Leg'
+
+    RerouteRequest:
+      type: object
+      required: [request_id, location, at]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        location:
+          $ref: '#/components/schemas/LatLon'
+        at:
+          type: string
+          format: date-time
+
+    WalkFinish:
+      type: object
+      required: [method, ended_at, stats]
+      properties:
+        method:
+          $ref: '#/components/schemas/FinishMethod'
+        ended_at:
+          type: string
+          format: date-time
+        stats:
+          $ref: '#/components/schemas/WalkStats'
+
+    WalkFinishResult:
+      type: object
+      required: [walk, show_pro_offer]
+      properties:
+        walk:
+          $ref: '#/components/schemas/Walk'
+        show_pro_offer:
+          type: boolean
+          description: После S-24 открыть S-45 (UC-19, шаг 6). Не зависит от k и ветки C.
+
+    RatingInput:
+      description: Оценка или пропуск.
+      oneOf:
+        - $ref: '#/components/schemas/StarsRatingInput'
+        - $ref: '#/components/schemas/SkipAnswerInput'
+      discriminator:
+        propertyName: kind
+        mapping:
+          rating: '#/components/schemas/StarsRatingInput'
+          skip: '#/components/schemas/SkipAnswerInput'
+
+    StarsRatingInput:
+      type: object
+      required: [kind, stars]
+      properties:
+        kind:
+          type: string
+          enum: [rating]
+        stars:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 500
+
+    InviteLink:
+      type: object
+      required: [token, url, expires_at, share_text]
+      properties:
+        token:
+          type: string
+        url:
+          type: string
+          format: uri
+          examples: ['https://walkie.app/i/Q7mv2LpZ']
+        expires_at:
+          type: string
+          format: date-time
+          description: Срок из конфига, на S-28 "Ссылка действует 14 дней".
+        share_text:
+          type: string
+
+    FriendInviteStatus:
+      type: string
+      description: valid – показать "Принять" и "Отклонить"; expired – просрочена или сброшена; own – своя ссылка; already_friends – открыть профиль друга.
+      enum: [valid, expired, own, already_friends]
+
+    FriendInvite:
+      type: object
+      required: [status, inviter, inviter_walks_completed]
+      properties:
+        status:
+          $ref: '#/components/schemas/FriendInviteStatus'
+        inviter:
+          $ref: '#/components/schemas/UserCard'
+        inviter_walks_completed:
+          type: integer
+          minimum: 0
+
+    FriendListItem:
+      type: object
+      required: [user, walks_completed]
+      properties:
+        user:
+          $ref: '#/components/schemas/UserCard'
+        walks_completed:
+          type: integer
+          minimum: 0
+        last_active_at:
+          type: string
+          format: date-time
+
+    FriendList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FriendListItem'
+
+    FriendRoute:
+      type: object
+      description: Маршрут друга – только места, без старта, финиша и трека.
+      required: [route_id, title, walked_at, duration_s, distance_m, places]
+      properties:
+        route_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        walked_at:
+          type: string
+          format: date-time
+        duration_s:
+          type: integer
+          minimum: 0
+        distance_m:
+          type: integer
+          minimum: 0
+        places:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicPlace'
+
+    FriendProfile:
+      type: object
+      required: [user, walks_total, walks_week, routes_hidden, routes]
+      properties:
+        user:
+          $ref: '#/components/schemas/UserCard'
+        walks_total:
+          type: integer
+          minimum: 0
+        walks_week:
+          type: integer
+          minimum: 0
+        routes_hidden:
+          type: boolean
+          description: Друг выбрал "Только я".
+        routes:
+          type: array
+          description: Пройденные маршруты друга, новые сверху.
+          items:
+            $ref: '#/components/schemas/FriendRoute'
+        next_cursor:
+          type: string
+
+    DailySteps:
+      type: object
+      required: [date, steps]
+      properties:
+        date:
+          type: string
+          format: date
+          description: День по московскому времени.
+        steps:
+          type: integer
+          minimum: 0
+
+    DailyStepsBatch:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 1
+          maxItems: 14
+          items:
+            $ref: '#/components/schemas/DailySteps'
+
+    LeaderboardEntry:
+      type: object
+      required: [rank, user, value, is_me]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+        user:
+          $ref: '#/components/schemas/UserCard'
+        value:
+          type: integer
+          minimum: 0
+          description: Шаги или пройденные маршруты за неделю.
+        is_me:
+          type: boolean
+
+    Leaderboard:
+      type: object
+      required: [week, period_start, period_end, metric, closed, updated_at, entries]
+      properties:
+        week:
+          type: string
+          examples: [2026-W42]
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        metric:
+          type: string
+          enum: [steps, walks]
+        closed:
+          type: boolean
+          description: Итог недели зафиксирован в архиве.
+        updated_at:
+          type: string
+          format: date-time
+        entries:
+          type: array
+          description: Участвующие друзья и сам пользователь. Только пользователь – участвующих друзей нет (ход 3а).
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+
+    ContextAnswers:
+      type: object
+      description: Ответы K2–K5 в совместном маршруте, на каждый вопрос ответ или пропуск.
+      required: [K2, K3, K4, K5]
+      properties:
+        K2:
+          $ref: '#/components/schemas/AnswerInput'
+        K3:
+          $ref: '#/components/schemas/AnswerInput'
+        K4:
+          $ref: '#/components/schemas/AnswerInput'
+        K5:
+          $ref: '#/components/schemas/AnswerInput'
+
+    GroupParticipation:
+      type: object
+      required: [context, finish]
+      properties:
+        context:
+          $ref: '#/components/schemas/ContextAnswers'
+        finish:
+          $ref: '#/components/schemas/Finish'
+          description: mode=none – закончить с группой; mode=point – свой финиш.
+
+    GroupCreate:
+      type: object
+      required: [id, member_ids, start, budget_s, participation]
+      properties:
+        id:
+          type: string
+          format: uuid
+        member_ids:
+          type: array
+          description: Приглашенные друзья, без инициатора.
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        start:
+          $ref: '#/components/schemas/StartPoint'
+        budget_s:
+          type: integer
+          minimum: 1
+        participation:
+          $ref: '#/components/schemas/GroupParticipation'
+
+    GroupStatus:
+      type: string
+      description: >-
+        collecting – ждем анкеты; generating – строим варианты (S-17); voting – голосование; decided –
+        маршрут выбран; finished – все прошли или срок истек; cancelled – отменена.
+      enum: [collecting, generating, voting, decided, finished, cancelled]
+
+    MemberStatus:
+      type: string
+      description: Статусы S-33.
+      enum: [invited, joined, ready, declined, left]
+
+    GroupMember:
+      type: object
+      required: [user, status, is_initiator, own_finish]
+      properties:
+        user:
+          $ref: '#/components/schemas/UserCard'
+        status:
+          $ref: '#/components/schemas/MemberStatus'
+        is_initiator:
+          type: boolean
+        own_finish:
+          type: boolean
+          description: Участник выбрал свой финиш. Точка чужого финиша не передается.
+        own_finish_title:
+          type: string
+          description: Подпись своего финиша, например "м. Курская". Только для самого участника.
+
+    Group:
+      type: object
+      required: [id, status, initiator_id, members, start, budget_s, created_at, ready_count, can_join]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/GroupStatus'
+        initiator_id:
+          type: string
+          format: uuid
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/GroupMember'
+        start:
+          $ref: '#/components/schemas/StartPoint'
+        budget_s:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+        collect_until:
+          type: string
+          format: date-time
+          description: Срок ожидания анкет (UC-30, ход 1а).
+        ready_count:
+          type: integer
+          minimum: 0
+          description: Заполнили анкету, включая инициатора.
+        can_join:
+          type: boolean
+        route_id:
+          type: string
+          format: uuid
+          description: Итоговый маршрут, есть с status=decided.
+
+    GroupVariant:
+      type: object
+      required: [number, version]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          maximum: 5
+        version:
+          $ref: '#/components/schemas/RouteVersion'
+
+    GroupVariants:
+      type: object
+      required: [variants, not_voted_count, members_count, voting_ends_at]
+      properties:
+        variants:
+          type: array
+          minItems: 2
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/GroupVariant'
+        my_vote:
+          type: integer
+          minimum: 1
+          maximum: 5
+        not_voted_count:
+          type: integer
+          minimum: 0
+        members_count:
+          type: integer
+          minimum: 2
+        voting_ends_at:
+          type: string
+          format: date-time
+
+    VoteInput:
+      type: object
+      required: [variant_number]
+      properties:
+        variant_number:
+          type: integer
+          minimum: 1
+          maximum: 5
+
+    VoteCount:
+      type: object
+      required: [variant_number, votes]
+      properties:
+        variant_number:
+          type: integer
+          minimum: 1
+        votes:
+          type: integer
+          minimum: 0
+
+    SplitPath:
+      type: object
+      description: Где участник со своим финишем отделяется от группы (UC-33, шаг 3).
+      required: [after_order, location, leg]
+      properties:
+        after_order:
+          type: integer
+          minimum: 1
+        location:
+          $ref: '#/components/schemas/LatLon'
+        leg:
+          $ref: '#/components/schemas/Leg'
+
+    GroupResult:
+      type: object
+      required: [winner_number, votes, route_id, version]
+      properties:
+        winner_number:
+          type: integer
+          minimum: 1
+        votes:
+          type: array
+          description: Пусто, если вариант был один и голосования не было (UC-31, ход 5а).
+          items:
+            $ref: '#/components/schemas/VoteCount'
+        route_id:
+          type: string
+          format: uuid
+        version:
+          $ref: '#/components/schemas/RouteVersion'
+        my_split:
+          $ref: '#/components/schemas/SplitPath'
+
+    NotificationType:
+      type: string
+      enum:
+        - friend_accepted
+        - group_invite
+        - group_status
+        - voting_started
+        - voting_result
+        - rating_reminder
+        - weekly_results
+
+    NotificationTarget:
+      type: object
+      description: Куда ведет запись (UC-36, шаг 5).
+      required: [screen]
+      properties:
+        screen:
+          type: string
+          enum: [friend_profile, group, vote, group_result, walk_rating, leaderboard]
+        id:
+          type: string
+          format: uuid
+          description: userId, groupId или walkId по screen.
+
+    Notification:
+      type: object
+      required: [id, type, title, created_at, read, is_actual, target]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+        body:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        read:
+          type: boolean
+        is_actual:
+          type: boolean
+        target:
+          $ref: '#/components/schemas/NotificationTarget'
+        actor:
+          $ref: '#/components/schemas/UserCard'
+
+    NotificationList:
+      type: object
+      required: [items, unread_count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        unread_count:
+          type: integer
+          minimum: 0
+        next_cursor:
+          type: string
+
+    UnreadCount:
+      type: object
+      required: [unread_count]
+      properties:
+        unread_count:
+          type: integer
+          minimum: 0
+
+    MarkReadRequest:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    GeoSuggestion:
+      type: object
+      required: [title, uri]
+      properties:
+        title:
+          type: string
+          examples: ['Тверская улица, 7']
+        subtitle:
+          type: string
+        distance_m:
+          type: integer
+          minimum: 0
+          description: Расстояние от переданной точки.
+        uri:
+          type: string
+
+    GeoSuggestions:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/GeoSuggestion'
+
+    GeoResolved:
+      type: object
+      required: [title, location]
+      properties:
+        title:
+          type: string
+        location:
+          $ref: '#/components/schemas/LatLon'
+
+    Weather:
+      type: object
+      required: [temperature_c, condition]
+      properties:
+        temperature_c:
+          type: integer
+        condition:
+          type: string
+          enum: [clear, cloudy, rain, snow, storm, fog]
+        summary:
+          type: string
+          examples: ['Сухо до 19:00 – хорошее окно для прогулки']
+
+    DetectorConfig:
+      type: object
+      description: Детектор схода (UC-17). Параметры фиксируются протоколом.
+      required: [variant, corridor_m, confirm_s, mute_after_false_s, renotify_interval_s, renotify_max]
+      properties:
+        variant:
+          type: string
+          description: B1 – по умолчанию; A – со сверкой шагов.
+          enum: [A, B1]
+        corridor_m:
+          type: integer
+          minimum: 1
+        confirm_s:
+          type: integer
+          minimum: 0
+        steps_window_s:
+          type: integer
+          minimum: 0
+          description: Окно сверки с шагами, только A.
+        mute_after_false_s:
+          type: integer
+          minimum: 0
+          description: Приглушение после "Я на маршруте".
+        renotify_interval_s:
+          type: integer
+          minimum: 0
+        renotify_max:
+          type: integer
+          minimum: 0
+
+    ClientConfig:
+      type: object
+      required:
+        - budget_min_s
+        - budget_max_s
+        - budget_presets_s
+        - generation_long_wait_s
+        - inactivity_timeout_s
+        - detector
+        - group_max_members
+        - phrase_max_length
+        - features
+      properties:
+        features:
+          $ref: '#/components/schemas/ClientFeatures'
+        budget_min_s:
+          type: integer
+          examples: [1800]
+        budget_max_s:
+          type: integer
+          examples: [14400]
+        budget_presets_s:
+          type: array
+          items:
+            type: integer
+          examples: [[3600, 5400, 7200, 10800]]
+        generation_long_wait_s:
+          type: integer
+          description: Когда S-17 переходит в "Долгое ожидание".
+          examples: [15]
+        inactivity_timeout_s:
+          type: integer
+          description: τ, пауза активности, после которой прогулка закрывается незавершенной.
+          examples: [1800]
+        detector:
+          $ref: '#/components/schemas/DetectorConfig'
+        group_max_members:
+          type: integer
+          description: Предел группы с инициатором.
+          examples: [4]
+        phrase_max_length:
+          type: integer
+          examples: [140]
+        protocol_version:
+          type: string
+
+    ClientFeatures:
+      type: object
+      required:
+        - social_enabled
+      properties:
+        social_enabled:
+          type: boolean
+          description: |
+            Друзья, рейтинг, совместные маршруты, лента уведомлений. При false клиент прячет эти экраны,
+            а ручки тегов friends, leaderboard, groups, notifications отвечают 404 feature_disabled.
+          examples: [false]
+
+    ClientEventType:
+      type: string
+      description: Типы клиентских событий. Поля payload – в схеме ClientEvent. Серверные события – в дизайн-доке, раздел 13.
+      enum:
+        - onboarding_shown
+        - login_screen_shown
+        - login_method_selected
+        - permission_prompt_shown
+        - permission_result
+        - question_shown
+        - question_left
+        - profile_summary_shown
+        - profile_summary_edit_started
+        - route_flow_started
+        - generation_started
+        - generation_long_wait_shown
+        - generation_cancelled
+        - route_received
+        - route_shown
+        - place_card_opened
+        - external_maps_open
+        - share_tapped
+        - off_route_candidate
+        - off_route_reaction
+        - off_route_self_return
+        - split_point_reached
+        - network_lost
+        - network_restored
+        - pro_shown
+        - pro_not_now
+        - resume_prompt_shown
+        - resume_action
+        - second_method_prompt_action
+        - notification_opened
+        - push_opened
+
+    ClientEvent:
+      type: object
+      description: |
+        Клиентское событие. Сервер дописывает user_id, context_branch, k запроса по route_id, метку служебных
+        данных и время приема.
+
+        | type | Когда | payload |
+        |---|---|---|
+        | onboarding_shown | показан слайд S-01 | slide (1–3), skipped |
+        | login_screen_shown | показан S-02 | пустой |
+        | login_method_selected | нажат способ входа | method (apple, email) |
+        | permission_prompt_shown | показан S-07 | permission (location, motion, notifications), previously_denied |
+        | permission_result | ответ системного диалога или "Не сейчас" | permission, result (granted, denied, approximate, not_now) |
+        | question_shown | показан экран вопроса или S-46 | questionnaire (profile, context, group_context), question_id (P1–P13, K1–K5, phrase) |
+        | question_left | ушли с экрана вопроса | questionnaire, question_id, action (answered, skipped, back, exit), time_on_screen_ms |
+        | profile_summary_shown | показан S-10 | пустой |
+        | profile_summary_edit_started | нажата "Поправить" | phrase_id |
+        | route_flow_started | "Поехали" на S-12, до показа следующего экрана (UC-09, шаг 1) | route_id |
+        | generation_started | контекст собран, начало T_gen | route_id, request_id, kind |
+        | generation_long_wait_shown | S-17 перешел в "Долгое ожидание" | route_id, request_id |
+        | generation_cancelled | "Отменить" на S-17 | route_id, request_id |
+        | route_received | клиент получил версию, конец T_gen | route_id, route_version_id, request_id |
+        | route_shown | показан S-18 (выдача, UC-12 шаг 3) | route_id, route_version_id |
+        | place_card_opened | открыта карточка S-19 | place_id, from (map, list, walk, vote) |
+        | external_maps_open | открыто в Яндекс Картах, не старт | route_id, route_version_id, screen (S-18, S-26) |
+        | share_tapped | нажата "Поделиться" | route_id, screen |
+        | off_route_candidate | кандидат схода, включая отброшенных | walk_id, detector (A, B1), distance_m, accuracy_m, steps_in_window, decision (confirmed, rejected) |
+        | off_route_reaction | действие на баннере S-23 | walk_id, action (return, reroute, on_route, mute, none) |
+        | off_route_self_return | вернулся в коридор сам | walk_id |
+        | split_point_reached | дошел до точки отделения | walk_id, group_id |
+        | network_lost / network_restored | потеря и восстановление сети на прогулке | walk_id |
+        | pro_shown | показан S-45 | entry (first_walk, profile) |
+        | pro_not_now | "Не сейчас" или закрытие S-45 | entry |
+        | resume_prompt_shown | показан S-43 или баннер S-12 | kind, route_id, walk_id |
+        | resume_action | выбор на S-43 | action (continue, restart, continue_walk, interrupt_walk) |
+        | second_method_prompt_action | ответ на шторку S-41 | action (add, later) |
+        | notification_opened | открыта запись ленты | notification_id |
+        | push_opened | открыт push | notification_id |
+
+        Значения ответов анкет, результаты разбора фразы и корректировки, старт и окончание прогулки,
+        посещения, "Оформить" и ссылки сервер пишет сам при обработке запросов. Клиент их не дублирует.
+      required: [id, type, device_ts, payload]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/ClientEventType'
+        device_ts:
+          type: string
+          format: date-time
+        install_id:
+          type: string
+          format: uuid
+          description: Идентификатор установки, обязателен для событий без токена.
+        route_id:
+          type: string
+          format: uuid
+        route_version_id:
+          type: string
+          format: uuid
+        walk_id:
+          type: string
+          format: uuid
+        group_id:
+          type: string
+          format: uuid
+        screen:
+          type: string
+          description: S-ID экрана.
+          pattern: '^S-\d{2}$'
+        payload:
+          type: object
+          additionalProperties: true
+
+    EventBatch:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/ClientEvent'
+
+    ProblemCode:
+      type: string
+      description: |
+        Машинный код ошибки.
+
+        | code | HTTP | Когда |
+        |---|---|---|
+        | unauthorized | 401 | нет токена или он недействителен |
+        | validation_error | 422 | тело или параметры не по схеме |
+        | apple_token_invalid | 401 | токен Apple не прошел проверку |
+        | email_invalid | 422 | неверный формат адреса (UC-03, ход 2а) |
+        | code_rate_limited | 429 | лимит запросов кода (UC-03, ход 3а) |
+        | email_unavailable | 503 | почтовый провайдер недоступен (UC-03, ход 4а) |
+        | code_invalid | 422 | неверный код (UC-03, ход 6а) |
+        | code_expired | 410 | код истек или аннулирован |
+        | registration_expired | 410 | сессия регистрации истекла |
+        | session_revoked | 401 | refresh token недействителен |
+        | name_invalid | 422 | имя пустое или длиннее 30 символов |
+        | auth_method_taken | 409 | адрес или Apple ID привязаны к другой записи (UC-08, ход 5а) |
+        | question_not_found | 404 | такого вопроса нет |
+        | question_not_in_flow | 409 | вопрос не задается в ветке пользователя |
+        | answer_invalid | 422 | вариант не из списка, пределы, сочетание, пропуск P2 или K1 |
+        | profile_incomplete | 409 | анкета профиля не пройдена или не подтверждена |
+        | id_conflict | 409 | сущность с таким id создана другим пользователем |
+        | feature_disabled | 404 | функция выключена флагом (`features` в `GET /v1/config`) |
+        | route_not_found | 404 | маршрута нет или он чужой |
+        | version_not_found | 404 | версии нет |
+        | route_not_editable | 409 | у маршрута есть версии или черновик брошен |
+        | route_params_incomplete | 409 | нет старта или бюджета |
+        | context_incomplete | 409 | контекст не собран |
+        | budget_out_of_range | 422 | бюджет вне диапазона (UC-09, ход 6а) |
+        | finish_unreachable | 422 | финиш недостижим за бюджет (UC-09, ход 7а) |
+        | route_already_built | 409 | kind=initial, а версия есть |
+        | route_not_built | 409 | версий еще нет |
+        | alternative_limit_reached | 409 | исчерпан предел "Другого варианта" (UC-14, ход 1а) |
+        | correction_not_confirmable | 409 | корректировка не распознана или от другой версии |
+        | walk_started | 409 | по маршруту начата прогулка, менять его нельзя |
+        | generation_in_progress | 409 | идет другая генерация маршрута |
+        | generation_not_found | 404 | генерации с таким request_id нет |
+        | not_enough_places | 422 | нет допустимого маршрута даже из трех мест (UC-11, ход 7б) |
+        | no_alternative_places | 422 | для другого варианта не осталось мест (UC-14, ход 3а) |
+        | route_not_feasible | 422 | нет связного пешего пути (UC-11, ход 8а) |
+        | catalog_unavailable | 503 | поиск организаций недоступен, свежего кэша нет (UC-11, ход 3а) |
+        | routing_unavailable | 503 | Сервис пешей маршрутизации (OSRM) недоступен |
+        | generation_timeout | 504 | превышено предельное время генерации (UC-11, ход 10а) |
+        | walk_not_found | 404 | прогулки нет или она чужая |
+        | walk_already_active | 409 | есть другая активная прогулка |
+        | walk_not_active | 409 | прогулка закрыта |
+        | walk_not_finished | 409 | прогулка еще идет |
+        | no_unvisited_stops | 409 | непосещенных точек нет |
+        | stop_not_in_version | 422 | номера точки нет в версии |
+        | budget_exhausted | 422 | остатка бюджета не хватает ни на одно место (UC-18, ход 3а) |
+        | link_not_found | 404 | ссылки нет |
+        | invite_own | 409 | своя ссылка-приглашение (UC-23, ход 3б) |
+        | invite_expired | 410 | ссылка просрочена или сброшена (UC-23, ход 3а) |
+        | friend_not_found | 404 | пользователь не друг |
+        | leaderboard_not_joined | 409 | пользователь не участвует в рейтинге |
+        | week_closed | 422 | досинхронизация недели закрыта |
+        | group_not_found | 404 | группы нет или пользователь не приглашен |
+        | group_too_large | 422 | больше участников, чем предел (UC-28, ход 4а) |
+        | not_a_friend | 422 | приглашенный не друг |
+        | group_closed | 409 | группа отменена, набор закрыт или маршрут выбран |
+        | group_not_ready | 409 | заполнивших меньше двух |
+        | group_not_voting | 409 | голосования сейчас нет |
+        | group_not_decided | 409 | итоговый маршрут не выбран |
+        | variant_not_found | 422 | варианта нет |
+        | not_initiator | 403 | действие доступно только инициатору |
+        | initiator_cannot_leave | 409 | инициатор отменяет группу, а не выходит |
+        | address_not_found | 404 | адрес не найден (UC-09, ход 4а) |
+        | geo_unavailable | 503 | Геосаджест или Геокодер недоступны |
+        | weather_unavailable | 503 | погодный сервис недоступен |
+      enum:
+        - unauthorized
+        - validation_error
+        - apple_token_invalid
+        - email_invalid
+        - code_rate_limited
+        - email_unavailable
+        - code_invalid
+        - code_expired
+        - registration_expired
+        - session_revoked
+        - name_invalid
+        - auth_method_taken
+        - question_not_found
+        - question_not_in_flow
+        - answer_invalid
+        - profile_incomplete
+        - id_conflict
+        - feature_disabled
+        - route_not_found
+        - version_not_found
+        - route_not_editable
+        - route_params_incomplete
+        - context_incomplete
+        - budget_out_of_range
+        - finish_unreachable
+        - route_already_built
+        - route_not_built
+        - alternative_limit_reached
+        - correction_not_confirmable
+        - walk_started
+        - generation_in_progress
+        - generation_not_found
+        - not_enough_places
+        - no_alternative_places
+        - route_not_feasible
+        - catalog_unavailable
+        - routing_unavailable
+        - generation_timeout
+        - walk_not_found
+        - walk_already_active
+        - walk_not_active
+        - walk_not_finished
+        - no_unvisited_stops
+        - stop_not_in_version
+        - budget_exhausted
+        - link_not_found
+        - invite_own
+        - invite_expired
+        - friend_not_found
+        - leaderboard_not_joined
+        - week_closed
+        - group_not_found
+        - group_too_large
+        - not_a_friend
+        - group_closed
+        - group_not_ready
+        - group_not_voting
+        - group_not_decided
+        - variant_not_found
+        - not_initiator
+        - initiator_cannot_leave
+        - address_not_found
+        - geo_unavailable
+        - weather_unavailable
+
+    ProblemHint:
+      type: string
+      description: Что предложить вместо ошибки.
+      enum: [increase_budget, move_start, remove_finish, change_params, finish_walk, return_to_route]
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          examples: [option_ids]
+        message:
+          type: string
+
+    Problem:
+      type: object
+      description: Ошибка в формате RFC 9457.
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          description: URI типа ошибки, about:blank.
+        title:
+          type: string
+          description: Для логов, не для показа пользователю.
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          $ref: '#/components/schemas/ProblemCode'
+        hints:
+          type: array
+          description: Для not_enough_places, finish_unreachable, no_alternative_places, budget_exhausted.
+          items:
+            $ref: '#/components/schemas/ProblemHint'
+        retry_after_s:
+          type: integer
+          minimum: 0
+          description: Для code_rate_limited.
+        attempts_left:
+          type: integer
+          minimum: 0
+          description: Для code_invalid.
+        field_errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'

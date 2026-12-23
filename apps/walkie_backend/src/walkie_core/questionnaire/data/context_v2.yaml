@@ -1,0 +1,50 @@
+# Контекст прогулки, версия 2.0 от 10.10.2026. Тексты – walkie-handoff/specs/questionnaires.md, дословно.
+# Варианты K4 строятся на каждый маршрут (questionnaire/k4.py), здесь только шаблон.
+kind: context
+version: "2.0"
+intro:
+  title: "4 вопроса про эту прогулку"
+  text: "около 20 секунд"
+  estimated_seconds: 20
+questions:
+  - id: K1
+    type: single
+    title: "С кем гуляешь сегодня?"
+    required: true
+    options:
+      - {id: alone, title: "Один"}
+      - {id: pair, title: "Вдвоём"}
+      - {id: group, title: "Компанией от трёх"}
+  - id: K2
+    type: single
+    title: "Что за прогулка сегодня?"
+    required: false
+    options:
+      - {id: unwind, title: "Развеяться и подумать"}
+      - {id: discover, title: "Открыть новое"}
+      - {id: date, title: "Свидание"}
+      - {id: show_guest, title: "Показать город гостю"}
+      - {id: active, title: "Пройтись активно"}
+  - id: K3
+    type: single
+    title: "Сколько сил сегодня?"
+    required: false
+    options:
+      - {id: low, title: "Немного, хочется спокойно"}
+      - {id: normal, title: "Как обычно"}
+      - {id: high, title: "Хочу нагрузку"}
+  - id: K4
+    type: multi
+    title: "Чего хочется сегодня? Выбери 1–2"
+    required: false
+    min_choices: 1
+    max_choices: 2
+    options: []
+  - id: K5
+    type: single
+    title: "Останавливаемся на кофе или перекус?"
+    required: false
+    options:
+      - {id: "yes", title: "Да, обязательно"}
+      - {id: if_on_the_way, title: "Если по пути"}
+      - {id: "no", title: "Нет"}

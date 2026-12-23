@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Walkie Analytics</title>
+  <link rel="stylesheet" href="analytics.css">
+  <script defer src="analytics.js"></script>
+</head>
+<body>
+  <header>
+    <div><h1>Walkie Analytics</h1><p id="run">Ждём запуск исследования</p></div>
+    <label>Данные <select id="sample"><option value="pilot">Синтетика · 207</option><option value="field">Исследование</option></select></label>
+    <button id="refresh" type="button">Обновить</button>
+    <a class="journal" href="journal">Журнал прогулок</a>
+    <form id="logout" method="post" action="logout" hidden><button type="submit">Выйти</button></form>
+  </header>
+  <nav aria-label="Исследования">
+    <a href="#project" id="project">Рабочая гипотеза</a>
+    <a href="#route" id="route">Walkie Route</a>
+    <a href="#together" id="together">Walkie Together</a>
+  </nav>
+  <main>
+    <p id="notice" role="status"></p>
+    <p id="basis"></p>
+    <nav id="sections" aria-label="Блоки исследования"></nav>
+    <div id="charts"></div>
+  </main>
+  <footer id="stamp"></footer>
+</body>
+</html>

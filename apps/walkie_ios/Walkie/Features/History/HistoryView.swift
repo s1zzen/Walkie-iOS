@@ -147,7 +147,7 @@ struct WalkHistoryDetailView: View {
         .navigationTitle("Прогулка")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $model.showsShare) { ShareSheet(urls: model.exportFiles) }
-        .confirmationDialog("Создать копию с координатами?", isPresented: $showsExportConfirmation, titleVisibility: .visible) {
+        .alert("Создать копию с координатами?", isPresented: $showsExportConfirmation) {
             Button("Создать экспорт") { Task { await model.export(session) } }
             Button("Отмена", role: .cancel) {}
         } message: {

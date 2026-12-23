@@ -44,7 +44,7 @@ import WalkieCore
     }
 
     func testReleaseTransportPolicyRejectsPlainHTTPBeforeAnyRequest() {
-        XCTAssertThrowsError(try BackendClient.validateTransport(URL(string: "http://178.72.149.13/api")!, allowsInsecureHTTP: false))
+        XCTAssertThrowsError(try BackendClient.validateTransport(URL(string: "http://192.0.2.1/api")!, allowsInsecureHTTP: false))
         XCTAssertNoThrow(try BackendClient.validateTransport(URL(string: "https://example.com/api")!, allowsInsecureHTTP: false))
         XCTAssertThrowsError(try BackendClient.validateTransport(URL(string: "https://secret:password@example.com/api")!, allowsInsecureHTTP: false))
         XCTAssertNoThrow(try BackendClient.validateTransport(URL(string: "http://127.0.0.1/api")!, allowsInsecureHTTP: true))

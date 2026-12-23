@@ -171,7 +171,7 @@ actor BackendClient {
     static var configuredBaseURL: URL {
         if let raw = Bundle.main.object(forInfoDictionaryKey: "WalkieBackendURL") as? String,
            let url = URL(string: raw), url.host != nil { return url }
-        return URL(string: "http://178.72.149.13/api")!
+        return URL(string: "walkie-unconfigured:/")!
     }
     static func validateTransport(_ url: URL, allowsInsecureHTTP: Bool) throws {
         guard url.host != nil, url.user == nil, url.password == nil,

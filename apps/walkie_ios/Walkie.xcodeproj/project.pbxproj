@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B1BD39DC8BA2D714D219D700 /* RouteMapGuides.swift in Sources */ = {isa = PBXBuildFile; fileRef = A83416007F8C0D6FE2EF2EA9 /* RouteMapGuides.swift */; };
+		B437E81F6F07397C3E8B119B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 8DAAB512165AA036241D11E5 /* PrivacyInfo.xcprivacy */; };
 		025E5A4B617748693CF514CE /* RoutePreviewStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5625D2829FA14EFF01B8ADA3 /* RoutePreviewStore.swift */; };
 		02B4FB6BDD42FC936C2DE2B7 /* WalkSessionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E63D93FD4B4A7115FA16B92 /* WalkSessionCoordinator.swift */; };
 		046293CF95F74A0A7B55DF27 /* WalkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69DA2354BD0C115176CB41C0 /* WalkView.swift */; };
@@ -36,6 +38,7 @@
 		597CC63E6D4900EE49892C49 /* CoreAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60C719EA236C1FE0F61EE3DC /* CoreAPI.swift */; };
 		5A355D5257369BF82E96F951 /* WalkViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2529F34B07F3D3B3C9120B51 /* WalkViewModel.swift */; };
 		5E8B41F269AAADBDFA61A95A /* WalkSessionCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AA0384DC25FE2191701511C /* WalkSessionCoordinatorTests.swift */; };
+		66592B1DD289FB3E41AA44EC /* RehearsalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E921009A913DA18302BFA951 /* RehearsalView.swift */; };
 		6C10586D8802BEDA7D8B7CA7 /* ProductTelemetryRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77364CE85DF78FC00C738358 /* ProductTelemetryRecording.swift */; };
 		71C39F2AB0D1D68ED174910A /* PlanningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B10A7BBE10D8B1ED8CBB653 /* PlanningView.swift */; };
 		74F0316873E0E9D7168790CC /* RouteReadyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3557FDE423E4E99975ECFD /* RouteReadyView.swift */; };
@@ -64,6 +67,7 @@
 		BEC71FE60612E00D4B09A94C /* WalkieLogo.svg in Resources */ = {isa = PBXBuildFile; fileRef = C4D567138C243C66686A90B9 /* WalkieLogo.svg */; };
 		C6502CA2BB9D656892AB5A85 /* PlaceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF8AF52410AAF6B375CDB44 /* PlaceDetailView.swift */; };
 		C6B1ABBEA2A3B62A9D025C4F /* ProductStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 610483F7A14E763334046170 /* ProductStore.swift */; };
+		C7DDBB502238D7E25F336449 /* RehearsalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D359E86AFA7EF637B73A8C6D /* RehearsalTests.swift */; };
 		C8537A141A7A7947E976C5F8 /* OnboardingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B47D62BE6FF9CE90EC9965C /* OnboardingStore.swift */; };
 		C8775F7313559DA4AC762C45 /* RouteMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA042366324AF27DB2680A93 /* RouteMapView.swift */; };
 		CC68C49BD2191EA356872C32 /* WalkPermissionsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AFC348B8AB360FE21215983 /* WalkPermissionsModel.swift */; };
@@ -100,6 +104,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A83416007F8C0D6FE2EF2EA9 /* RouteMapGuides.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteMapGuides.swift; sourceTree = "<group>"; };
+		8DAAB512165AA036241D11E5 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		00145C340797E42D89010A46 /* RouteDraftStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteDraftStore.swift; sourceTree = "<group>"; };
 		011C7AE71F90E7162FC26816 /* BackendClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendClient.swift; sourceTree = "<group>"; };
 		0603BA991B2F980BEBE72E0F /* WalkieApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkieApp.swift; sourceTree = "<group>"; };
@@ -107,13 +113,13 @@
 		0DCA9370EBAE2E2FF55DCD67 /* RouteReverseGeocoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteReverseGeocoder.swift; sourceTree = "<group>"; };
 		0EE45A464A1140DC594451E6 /* LiveRoutesAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveRoutesAPI.swift; sourceTree = "<group>"; };
 		0FA74A2D1AEC3C3B3EC9C9D6 /* WalkieSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkieSmokeTests.swift; sourceTree = "<group>"; };
-		13034F8EBDD09901390F84B4 /* Walkie.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Walkie.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		13034F8EBDD09901390F84B4 /* Walkie.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Walkie.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		161B18B3BA6DBE47AA7FE308 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		173B16DB84D9E66A913CB99E /* HandoffComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandoffComponents.swift; sourceTree = "<group>"; };
 		1AAE91790F1CD2325DA7DE6A /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		1D1F850417243E6A7F7FBB0E /* TelemetryQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryQueue.swift; sourceTree = "<group>"; };
 		1F70B2A570C07DA337AFB596 /* BackendAndTelemetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendAndTelemetryTests.swift; sourceTree = "<group>"; };
-		2464581AA43250949B404484 /* WalkieTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WalkieTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2464581AA43250949B404484 /* WalkieTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = WalkieTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2529F34B07F3D3B3C9120B51 /* WalkViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkViewModel.swift; sourceTree = "<group>"; };
 		306CF5179EC8FFA4FE5D5E61 /* SwitchingCoreAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwitchingCoreAPI.swift; sourceTree = "<group>"; };
 		31B30C7E484BF2FB5ECCD18B /* DemoRouteCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoRouteCatalog.swift; sourceTree = "<group>"; };
@@ -168,13 +174,15 @@
 		B8A9BC3A713A0BB1FDFEED39 /* PlanningViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanningViewModelTests.swift; sourceTree = "<group>"; };
 		B982DA8F3CB80EE975C6D9D3 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
 		BA042366324AF27DB2680A93 /* RouteMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteMapView.swift; sourceTree = "<group>"; };
-		C4D567138C243C66686A90B9 /* WalkieLogo.svg */ = {isa = PBXFileReference; lastKnownFileType = text; path = WalkieLogo.svg; sourceTree = "<group>"; };
+		C4D567138C243C66686A90B9 /* WalkieLogo.svg */ = {isa = PBXFileReference; path = WalkieLogo.svg; sourceTree = "<group>"; };
 		D08FE95F5644CC3C0E2BD82F /* ProductWalkSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductWalkSyncTests.swift; sourceTree = "<group>"; };
 		D168D3A88D5DF1787B77CCDC /* WalkieTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkieTheme.swift; sourceTree = "<group>"; };
+		D359E86AFA7EF637B73A8C6D /* RehearsalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RehearsalTests.swift; sourceTree = "<group>"; };
 		D6ED33CAFF7A7B623325E627 /* LiveRoutesAPITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveRoutesAPITests.swift; sourceTree = "<group>"; };
 		D8361AE85F670D0CEBDBB8FE /* OnboardingAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingAuthService.swift; sourceTree = "<group>"; };
 		DF572A711C9CDC57061ED8FB /* RoutePreviewAndDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutePreviewAndDraftTests.swift; sourceTree = "<group>"; };
-		E795B1FC90BC7C199D4A01A1 /* WalkieUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WalkieUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E795B1FC90BC7C199D4A01A1 /* WalkieUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = WalkieUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E921009A913DA18302BFA951 /* RehearsalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RehearsalView.swift; sourceTree = "<group>"; };
 		FE90D694698282FEA29D4117 /* MotionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -233,6 +241,7 @@
 			isa = PBXGroup;
 			children = (
 				BA042366324AF27DB2680A93 /* RouteMapView.swift */,
+				A83416007F8C0D6FE2EF2EA9 /* RouteMapGuides.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -296,6 +305,7 @@
 			children = (
 				4B10A7BBE10D8B1ED8CBB653 /* PlanningView.swift */,
 				35991AED4B7728D59C0A0928 /* PlanningViewModel.swift */,
+				E921009A913DA18302BFA951 /* RehearsalView.swift */,
 				A7428F2B8FE84281AA7EE6CC /* RouteBuilderModels.swift */,
 				0D99DF5BC93C735CBBB0D0C7 /* RouteBuilderView.swift */,
 				B4AC0BD5B9802D70CAD563B0 /* RoutePreviewViewModel.swift */,
@@ -373,6 +383,7 @@
 				B8A9BC3A713A0BB1FDFEED39 /* PlanningViewModelTests.swift */,
 				7088B889AA354FCA596E6099 /* ProductStoreTests.swift */,
 				D08FE95F5644CC3C0E2BD82F /* ProductWalkSyncTests.swift */,
+				D359E86AFA7EF637B73A8C6D /* RehearsalTests.swift */,
 				83BB8ABB8FB313A2F4084134 /* ReviewPresentationTests.swift */,
 				5911D1DD0293181D8415210B /* RouteLocationPickerTests.swift */,
 				DF572A711C9CDC57061ED8FB /* RoutePreviewAndDraftTests.swift */,
@@ -456,6 +467,7 @@
 			isa = PBXGroup;
 			children = (
 				C4D567138C243C66686A90B9 /* WalkieLogo.svg */,
+				8DAAB512165AA036241D11E5 /* PrivacyInfo.xcprivacy */,
 				17CB09577ABFC27E65ED7B89 /* Fonts */,
 			);
 			path = Resources;
@@ -552,6 +564,7 @@
 						ProvisioningStyle = Automatic;
 					};
 					D16DDDD7703182373C2E5DDE = {
+						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -591,6 +604,7 @@
 				2EE7834FFB17F4C2F7557A42 /* Unbounded-OFL.txt in Resources */,
 				1B2C4C49D4ADA5F289F71C64 /* Unbounded.ttf in Resources */,
 				BEC71FE60612E00D4B09A94C /* WalkieLogo.svg in Resources */,
+				B437E81F6F07397C3E8B119B /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -608,6 +622,7 @@
 				E6DDAF6C084EBF711A6313EB /* PlanningViewModelTests.swift in Sources */,
 				8CF71E76E817A266C0FB3A09 /* ProductStoreTests.swift in Sources */,
 				EC9F04979AA388E1009D65F9 /* ProductWalkSyncTests.swift in Sources */,
+				C7DDBB502238D7E25F336449 /* RehearsalTests.swift in Sources */,
 				3FD803692D42B4FE8308C8A8 /* ReviewPresentationTests.swift in Sources */,
 				BBB5A9082F03C269C4A7E609 /* RouteLocationPickerTests.swift in Sources */,
 				B75DB9F3CE0AA8023B826E35 /* RoutePreviewAndDraftTests.swift in Sources */,
@@ -657,11 +672,13 @@
 				8F2B7F1AA9F5DFAAF7C2A843 /* ProductWalkSync.swift in Sources */,
 				4658D23A271613DD86AB3403 /* ProductWalkSyncStatus.swift in Sources */,
 				D843436D03CC7F7C3620857A /* ProfileView.swift in Sources */,
+				66592B1DD289FB3E41AA44EC /* RehearsalView.swift in Sources */,
 				FE7774EC78CB821FDF3C750A /* ResearchObserverView.swift in Sources */,
 				CD15A2856C5C98CDDABD8397 /* RouteBuilderModels.swift in Sources */,
 				24DC59CBE92C42F1442B28DB /* RouteBuilderView.swift in Sources */,
 				802EF2BA43D44708141EB487 /* RouteDraftStore.swift in Sources */,
 				C8775F7313559DA4AC762C45 /* RouteMapView.swift in Sources */,
+				B1BD39DC8BA2D714D219D700 /* RouteMapGuides.swift in Sources */,
 				3233EF6035ACD50FB6D12520 /* RouteOperationStore.swift in Sources */,
 				025E5A4B617748693CF514CE /* RoutePreviewStore.swift in Sources */,
 				B43BAD0AA1638D869E8C096F /* RoutePreviewViewModel.swift in Sources */,
@@ -756,7 +773,6 @@
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
-				WALKIE_BACKEND_URL = "http://178.72.149.13/api";
 			};
 			name = Release;
 		};
@@ -875,7 +891,6 @@
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
-				WALKIE_BACKEND_URL = "http://178.72.149.13/api";
 			};
 			name = Debug;
 		};
@@ -885,8 +900,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Walkie/Walkie.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 9ZD4XL4P44;
+				CURRENT_PROJECT_VERSION = 5;
+				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DebugInfo.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -896,8 +911,9 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.walkie.ios;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				WALKIE_BACKEND_URL = "http://178.72.149.13/api";
+				TARGETED_DEVICE_FAMILY = 1;
+				WALKIE_BACKEND_URL = "http://127.0.0.1:8000";
+				WALKIE_REHEARSAL_URL = "http://127.0.0.1:8766";
 			};
 			name = Debug;
 		};
@@ -907,8 +923,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Walkie/Walkie.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 9ZD4XL4P44;
+				CURRENT_PROJECT_VERSION = 5;
+				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -918,8 +934,9 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.walkie.ios;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				WALKIE_BACKEND_URL = "http://178.72.149.13/api";
+				TARGETED_DEVICE_FAMILY = 1;
+				WALKIE_BACKEND_URL = "https://walkie.example.org/api";
+				WALKIE_REHEARSAL_URL = "";
 			};
 			name = Release;
 		};

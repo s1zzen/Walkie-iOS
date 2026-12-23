@@ -137,6 +137,12 @@ final class OnboardingViewModel: ObservableObject {
     func startLocalDemo() async {
         auth = OnboardingLocalAuthService()
         let saved = await change { candidate in
+            if candidate.environment == "local_demo", candidate.consent != nil,
+               !candidate.name.isEmpty, !candidate.answers.isEmpty, candidate.completedAt == nil {
+                candidate.authenticatedLocally = true
+                candidate.stage = .questionnaire
+                return
+            }
             let seen = candidate.introductionSeen
             candidate = OnboardingDraft()
             candidate.introductionSeen = seen

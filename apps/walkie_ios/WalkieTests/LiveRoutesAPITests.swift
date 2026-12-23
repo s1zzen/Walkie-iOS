@@ -5,6 +5,59 @@ import WalkieCore
 
 @MainActor
 final class LiveRoutesAPITests: XCTestCase {
+    func testActiveLegFollowsTheBendAndRejectsAnOffRouteFix() {
+        let start = Coordinate(latitude: 55.750, longitude: 37.610)
+        let corner = Coordinate(latitude: 55.751, longitude: 37.610)
+        let end = Coordinate(latitude: 55.751, longitude: 37.612)
+        let halfway = Coordinate(latitude: 55.7505, longitude: 37.610)
+        let leg = RouteLeg(id: "bent", coordinates: [start, corner, corner, end])
+        let expected = ResearchDistance.between(halfway, corner) + ResearchDistance.between(corner, end)
+        XCTAssertEqual(leg.remainingWalkingMeters(from: halfway, tolerance: 10) ?? -1, expected, accuracy: 1)
+        XCTAssertEqual(leg.remainingWalkingMeters(from: end, tolerance: 10), 0)
+        XCTAssertNil(leg.remainingWalkingMeters(from: .init(latitude:55.750, longitude:37.612), tolerance: 35))
+        XCTAssertEqual(WalkingDistanceLabel.text(meters: 49), "49 м")
+        XCTAssertEqual(WalkingDistanceLabel.text(meters: 1256), "1,3 км")
+    }
+
+    func testRemainingDistanceMatchesTheWalkingLegAndHandlesCoincidentAccessPoints() throws {
+        let a = Coordinate(latitude: 55.750, longitude: 37.610)
+        let b = Coordinate(latitude: 55.751, longitude: 37.610)
+        let leg = RouteLeg(id: "street", coordinates: [a, b], distanceMeters: 112)
+        XCTAssertEqual(leg.remainingWalkingMeters(from: a, tolerance: 10), 112)
+        let old = RouteLeg(id: "old", coordinates: [a, b], distanceMeters: 145)
+        XCTAssertEqual(try XCTUnwrap(old.remainingWalkingMeters(from: a, tolerance: 10)),
+                       ResearchDistance.between(a, b), accuracy: 1)
+        let same = RouteLeg(id: "same", coordinates: [a, a], distanceMeters: 0)
+        XCTAssertEqual(same.remainingWalkingMeters(from: a, tolerance: 10), 0)
+        XCTAssertNil(same.remainingWalkingMeters(from: b, tolerance: 10))
+    }
+
+    func testUnmarkedBranchIsStartAndRetracedStreetHasBothDirections() {
+        // A side street joins the main road between the first two places.
+        let start = Coordinate(latitude: 55.74, longitude: 37.615)
+        let junction = Coordinate(latitude: 55.74, longitude: 37.611)
+        let first = Coordinate(latitude: 55.742, longitude: 37.611)
+        let last = Coordinate(latitude: 55.738, longitude: 37.611)
+        let places = [RoutePOI(id:"1",name:"Первое место",coordinate:first),
+                      RoutePOI(id:"2",name:"Второе место",coordinate:last)]
+        func plan(_ end: Coordinate) -> RoutePlan {
+            var legs = [RouteLeg(id:"in",coordinates:[start, junction, first]),
+                        RouteLeg(id:"out",coordinates:[first, junction, junction, last])]
+            if end != last { legs.append(RouteLeg(id:"finish", coordinates:[last, end])) }
+            return RoutePlan(id:"v",routeID:"r",title:"Прогулка",pois:places,legs:legs,
+                             isDemo:false,start:start,end:end)
+        }
+        let route = plan(last)
+        XCTAssertEqual(RouteEndpoint.pins(for:route).map(\.coordinate), [start])
+        XCTAssertEqual(RouteEndpoint.pins(for:plan(start)).map(\.title), ["Старт и финиш"])
+        let finish = Coordinate(latitude:55.736, longitude:37.61)
+        XCTAssertEqual(RouteEndpoint.pins(for:plan(finish)).map(\.coordinate), [start,finish])
+        let arrows = RouteViewport(width:400, visibleWidth:8000).arrows(for:route)
+        XCTAssertEqual(arrows.filter(\.bothWays).count, 1)
+        XCTAssertTrue(arrows.contains { !$0.bothWays && cos($0.angle) < -0.99 })
+        XCTAssertTrue(RouteViewport(width:400, visibleWidth:8000000).arrows(for:route).isEmpty)
+    }
+
     func testUnknownGenerationOutcomeRetriesSameIdAfterDraftRestore() async throws {
         let transport = RouteContractTransport(firstGenerationOutcome: .responseLost)
         let api = LiveRoutesAPI(client: transport)
@@ -73,6 +126,7 @@ final class LiveRoutesAPITests: XCTestCase {
         XCTAssertEqual(plan.pois.first?.visitRadiusMeters, 35)
         XCTAssertEqual(plan.pois.first?.minimumDwellSeconds, 40)
         XCTAssertEqual(plan.legs.first?.coordinates.count, 2)
+        XCTAssertEqual(plan.legs.first?.distanceMeters, 1200)
         let details = await api.routeDetails(planID: plan.id)
         let adapter: any CoreAPI = api
         let protocolDetails = await adapter.routeDetails(planID: plan.id)
@@ -80,6 +134,12 @@ final class LiveRoutesAPITests: XCTestCase {
         XCTAssertEqual(protocolDetails?.versionID, plan.id, "Existential dispatch must use the live metadata implementation")
         XCTAssertEqual(details?.durationSeconds, 1800)
         XCTAssertEqual(details?.distanceMeters, 1200)
+        var stop = try XCTUnwrap(details?.stops.first)
+        XCTAssertEqual(stop.walkMinutes, 5)
+        stop.walkSeconds = 301
+        XCTAssertEqual(stop.walkMinutes, 6)
+        stop.walkSeconds = 12
+        XCTAssertEqual(stop.walkMinutes, 1)
         XCTAssertEqual(details?.stops.first?.reasons, ["Парки и природа"])
         let calls = await transport.calls
         XCTAssertFalse(calls.contains { $0.path.contains("track") || $0.path.contains("return-path") })
@@ -351,6 +411,6 @@ private actor RouteContractTransport: RouteBackendTransport {
     {"id":"version-id","route_id":"route-id","title":"Server route","created_at":"2026-10-23T10:00:00Z", "summary":{"distance_m":1200,"duration_s":1800},
     "start":{"lat":55.75,"lon":37.62},"end":{"lat":55.751,"lon":37.621},
     "stops":[{"order":1,"place":{"id":"server-place","name":"Сад","location":{"lat":55.751,"lon":37.621},"categories":["Парк"]},"walk_from_previous_s":300,"visit_radius_m":35,"min_dwell_s":40,"reasons":[{"text":"Парки и природа"}]}],
-    "legs":[{"points":[{"lat":55.75,"lon":37.62},{"lat":55.751,"lon":37.621}]}]}
+    "legs":[{"distance_m":1200,"points":[{"lat":55.75,"lon":37.62},{"lat":55.751,"lon":37.621}]}]}
     """
 }
