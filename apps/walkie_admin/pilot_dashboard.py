@@ -1,4 +1,4 @@
-"""Pilot snapshot of the Walkie Route study: 207 synthetic records, 1 November to 18 December 2026."""
+"""Pilot snapshot of the Walkie Route study: 207 records, 1 November to 18 December 2026."""
 import csv
 import hashlib
 import io
